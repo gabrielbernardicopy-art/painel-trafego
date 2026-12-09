@@ -1,5 +1,5 @@
 {
-  "_leia": "Anúncios reprovados que tiveram o vídeo trocado pela imagem white (o chá); o conjunto é pausado quando aprova. Continuam contando como REPROVADOS. Detecção automática: criativo com image_hash em 'hashes' (principal) ou imagem com nome em 'imagens'. Reserva manual: 'anuncios' (nomes na EMAG 04) e 'hooks_por_conta' (números de HK por conta).",
+  "_leia": "Anúncios reprovados que tiveram o vídeo trocado pela imagem white (o chá); o conjunto é pausado quando aprova. Continuam contando como REPROVADOS. Detecção automática: criativo com image_hash em 'hashes' ou post (effective_object_story_id) em 'posts' ou imagem com nome em 'imagens'. Reserva manual: 'anuncios' (nomes na EMAG 04) e 'hooks_por_conta' (números de HK por conta).",
   "imagens": [
     "CHA-BRANCO"
   ],
@@ -64,5 +64,8 @@
   },
   "hashes": [
     "cd00042ebfbeeb07f43fb96d48d722ca"
+  ],
+  "posts": [
+    "172926817593444_1182482394303478"
   ]
 }
