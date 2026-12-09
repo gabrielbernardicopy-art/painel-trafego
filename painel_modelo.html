@@ -95,7 +95,7 @@
   <div class="seg abas" id="abas"><button data-a="ads" class="on">Anúncios</button><button data-a="cem">100% aprovados</button></div>
   <div id="aba-cem" style="display:none">
     <h2>100% aprovados <span class="mut" id="cem-resumo"></span></h2>
-    <p class="ajuda" style="margin-top:0">Anúncios que estão em todas as contas e nunca foram reprovados em nenhuma. As métricas somam as contas no período escolhido. Os que ainda têm alguma conta pendente (em análise ou sem forma de pagamento) aparecem embaixo, em cinza.</p>
+    <p class="ajuda" style="margin-top:0">Anúncios que estão em todas as contas de venda e nunca foram reprovados em nenhuma conta (incluindo as de aquecimento). As métricas somam só as campanhas de venda; as interações das campanhas de engajamento (aquecimento) aparecem numa coluna à parte. Os que ainda têm alguma conta pendente (em análise ou sem forma de pagamento) aparecem embaixo, em cinza.</p>
     <div class="wrap"><table id="t-cem"></table></div>
   </div>
   <div id="aba-ads">
@@ -145,7 +145,7 @@ const dataIso = s => s ? new Date(String(s).replace(/([+-]\d\d)(\d\d)$/, "$1:$2"
 const guarda = {get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }};
 
 // ---------- métricas (colunas)
-const SOMA = ["gasto", "impressoes", "alcance", "cliques", "cliques_link", "cliques_saida", "lpv", "ic", "leads", "compras", "receita", "video_3s", "thruplay", "p25", "p50", "p75", "p100"];
+const SOMA = ["gasto", "impressoes", "alcance", "cliques", "cliques_link", "cliques_saida", "lpv", "ic", "leads", "interacoes", "compras", "receita", "video_3s", "thruplay", "p25", "p50", "p75", "p100"];
 // ---------- metas de corte (relatório de criativos da Aline, UTMify, 7 dias até 01/12/2026)
 const METAS = {cpa: 70, custo_ic: 30, vendas_min: 3, gasto_excluir: 90};
 // média do relatório (todos os criativos com gasto): R$ 5.121,55 · 52 vendas · ~186 IC em 22 criativos
@@ -187,6 +187,8 @@ const M = [
   {k: "receita", t: "Valor de conversão (pixel)", v: a => a.receita, f: fmt$, g: "Conversão"},
   {k: "roas", t: "ROAS", v: a => dv(a.receita, a.gasto), f: fmtX, g: "Conversão"},
   {k: "leads", t: "Leads", v: a => a.leads, f: fmtN, g: "Conversão"},
+  {k: "interacoes", t: "Interações (engajamento)", v: a => a.interacoes, f: fmtN, g: "Engajamento"},
+  {k: "custo_inter", t: "Custo por interação", v: a => dv(a.gasto, a.interacoes), f: fmt$, g: "Engajamento"},
   {k: "video_3s", t: "Visualizações de 3s", v: a => a.video_3s, f: fmtN, g: "Vídeo"},
   {k: "hook", t: "Hook rate", v: a => dv(a.video_3s, a.impressoes), f: fmtP, g: "Vídeo"},
   {k: "hold", t: "Hold rate (ThruPlay)", v: a => dv(a.thruplay, a.video_3s), f: fmtP, g: "Vídeo"},
@@ -258,6 +260,9 @@ function faixa() {
   if (st.per === "custom") return [st.de || D.inicio, st.ate || D.hoje];
   return [D.inicio, D.hoje];
 }
+// campanhas de engajamento (aquecimento) ficam fora de vendas/CPA
+const ENG = x => x && x.objetivo === "OUTCOME_ENGAGEMENT";
+const linhasVenda = () => linhasFiltradas().filter(r => !ENG(r));
 const linhasFiltradas = () => { const [a, b] = faixa(); return D.linhas.filter(r => r.data >= a && r.data <= b); };
 function agrega(ls) {
   const g = {}; SOMA.forEach(k => g[k] = 0);
@@ -332,7 +337,8 @@ function vturbPeriodo() {
 
 // ---------- topo: métricas de corte
 function topo() {
-  const a = agrega(linhasFiltradas()), n = fmtN, h = hublaPeriodo(), vt = vturbPeriodo();
+  const a = agrega(linhasVenda()), n = fmtN, h = hublaPeriodo(), vt = vturbPeriodo();
+  const eng = agrega(linhasFiltradas().filter(ENG));
   const vendas = h ? h.vendas : a.compras;
   const fonte = h ? `Hubla (tempo real) · pixel: ${n(a.compras)}` : "pixel do Meta";
   const receita = h ? h.receita : a.receita;
@@ -343,7 +349,7 @@ function topo() {
        `<div><span>CONVERSÃO DA VSL</span><b>–</b><small>aguardando conexão com o VTurb</small></div>`];
   document.getElementById("hero").innerHTML = `
     <div><span>VENDAS</span><b>${n(vendas)}</b><small>${fonte} · receita ${fmt$(receita)}${h && h.reembolsos ? ` · ${h.reembolsos} reembolso(s)` : ""}${h && h.chargebacks ? ` · ${h.chargebacks} chargeback(s)` : ""}</small></div>
-    <div><span>CPA · meta &lt; R$ ${METAS.cpa}</span><b class="${cor(dv(a.gasto, vendas), METAS.cpa)}">${fmt$(dv(a.gasto, vendas))}</b><small>${fmt$(a.gasto)} gastos ÷ ${n(vendas)} vendas · média do relatório: ${fmt$(MEDIA.cpa)}</small></div>
+    <div><span>CPA · meta &lt; R$ ${METAS.cpa}</span><b class="${cor(dv(a.gasto, vendas), METAS.cpa)}">${fmt$(dv(a.gasto, vendas))}</b><small>${fmt$(a.gasto)} gastos ÷ ${n(vendas)} vendas · média do relatório: ${fmt$(MEDIA.cpa)}${eng.gasto > 0 || eng.interacoes > 0 ? ` · fora do CPA: aquecimento (engajamento) ${fmt$(eng.gasto)}, ${n(eng.interacoes)} interações` : ""}</small></div>
     <div><span>CONVERSÃO DO CHECKOUT</span><b>${fmtP(dv(vendas, a.ic))}</b><small>${n(vendas)} vendas ÷ ${n(a.ic)} checkouts iniciados · custo por IC ${fmt$(dv(a.gasto, a.ic))} (meta &lt; R$ ${METAS.custo_ic})</small></div>
     ${vsl.join("")}`;
   const [x, y] = faixa();
@@ -430,8 +436,9 @@ function anuncios() {
     {t: "Lance", v: a => a.lance == null ? -1 : brl(a.lance, a.moeda), f: a => a.lance == null ? "–" : `${din(a.lance, a.moeda)}${a.moeda === "USD" ? `<br><span class="mut">US$ ${a.lance.toFixed(2)}</span>` : ""}`},
     {t: "Valor usado", v: a => a.gasto, f: a => fmt$(a.gasto), tot: x => fmt$(tot(x).gasto)},
   ].concat(KPI_COLS.map(m => ({t: m.t, k: 1, ref: m.ref, custo: m.custo, l: m.txt, v: a => m.v(a),
-      f: a => { if (m.fs) return m.fs(a); const v = m.v(a), c = m.cor ? m.cor(v) : ""; return c ? `<span class="${c}">${m.f(v)}</span>` : m.f(v); },
-      tot: x => m.txt ? "" : m.f(m.v(tot(x)))})))
+      f: a => { if (ENG(a)) return m.k === "decisao" ? `<span class="pill p-info">Aquecimento</span><br><span class="mut">${fmtN(a.interacoes)} interações · ${fmt$(dv(a.gasto, a.interacoes))} cada</span>` : `<span class="mut">engajamento</span>`;
+        if (m.fs) return m.fs(a); const v = m.v(a), c = m.cor ? m.cor(v) : ""; return c ? `<span class="${c}">${m.f(v)}</span>` : m.f(v); },
+      tot: x => m.txt ? "" : m.f(m.v(tot(x.filter(a => !ENG(a)))))})))
    .concat(escolhidas.map(k => M.find(m => m.k === k)).filter(Boolean).map(m => ({t: m.t, v: a => m.v(a), f: a => {
       const v = m.v(a); return m.k === "roas" && isFinite(v) ? `<span class="${v >= 1 ? "pos" : "neg"}">${m.f(v)}</span>` : m.f(v); }, tot: x => m.f(m.v(tot(x)))})));
   const el = document.getElementById("t-ads");
@@ -483,31 +490,35 @@ document.getElementById("meta").textContent = `Atualizado ${fmtD(D.gerado_em)} (
 for (const id of ["de", "ate"]) { const e = document.getElementById(id); e.min = D.inicio; e.max = D.hoje; }
 document.getElementById("de").value = D.inicio; document.getElementById("ate").value = D.hoje;
 // ---------- aba "100% aprovados": aprovado em todas as contas, nunca reprovado em nenhuma
-const chaveAd = nome => { const m = String(nome || "").match(/C\d+-HK\d+-\d+/i); return m ? m[0].toUpperCase() : nome; };
+// mesmo hook nas contas (ALINE-R1-C5-HK13-13 nas de venda, ENGAJ-ALINE-HK13-13 no aquecimento)
+const chaveAd = nome => { const m = String(nome || "").match(/HK(\d+)/i); return m ? "HK" + +m[1] : nome; };
 function cem() {
   const contas = D.contas.map(c => c.nome), por = {};
+  const contasVenda = contas.filter(c => (D.anuncios || []).some(a => a.conta === c && !ENG(a)));
   for (const a of D.anuncios || []) (por[chaveAd(a.anuncio)] ||= []).push(a);
   const ls = linhasFiltradas(), porAd = {};
   for (const r of ls) (porAd[r.anuncio_id] ||= []).push(r);
   const grupos = [];
   for (const [k, ads] of Object.entries(por)) {
     const reprov = ads.some(a => situacao(a)[1] === "Reprovado");
-    const emTodas = contas.every(c => ads.some(a => a.conta === c));
+    const emTodas = contasVenda.every(c => ads.some(a => a.conta === c && !ENG(a)));
     if (reprov || !emTodas) continue;
     const okN = ads.filter(a => situacao(a)[2] === "ok").length;
-    const rows = ads.flatMap(a => porAd[a.id] || []);
-    grupos.push({k, ads, nome: ads[0].anuncio, completo: okN === ads.length, okN, ...agrega(rows), _rows: rows});
+    const eng = ads.filter(ENG), engAg = agrega(eng.flatMap(a => porAd[a.id] || []));
+    const rows = ads.filter(a => !ENG(a)).flatMap(a => porAd[a.id] || []);
+    grupos.push({k, ads, engN: eng.length, engInter: engAg.interacoes, nome: (ads.find(a => !ENG(a)) || ads[0]).anuncio, completo: okN === ads.length, okN, ...agrega(rows), _rows: rows});
   }
   const comp = grupos.filter(g => g.completo).length;
-  document.getElementById("cem-resumo").innerHTML = `<span class="pill p-ok">${comp} aprovados em todas as ${contas.length} contas</span>${grupos.length > comp ? ` <span class="pill p-warn">${grupos.length - comp} pendentes</span>` : ""}`;
+  document.getElementById("cem-resumo").innerHTML = `<span class="pill p-ok">${comp} aprovados em todas as ${contasVenda.length} contas de venda</span>${grupos.length > comp ? ` <span class="pill p-warn">${grupos.length - comp} pendentes</span>` : ""}`;
   const tot = x => agrega(x.flatMap(g => g._rows));
   const cols = [
     {t: "Anúncio", l: 1, v: g => (g.completo ? "0" : "1") + g.nome, f: g => `<b>${esc(g.nome)}</b>`, tot: x => `${x.length} anúncios`},
     {t: "Aprovação", v: g => g.okN, f: g => g.completo ? `<span class="pill p-ok">${g.okN}/${g.ads.length} · 100%</span>` : `<span class="pill p-warn">${g.okN}/${g.ads.length}</span>`},
   ].concat(contas.map(c => ({t: esc(c.replace("CA - TESTE ", "")), l: 1, v: g => situacao(g.ads.find(a => a.conta === c))[1],
-      f: g => { const a = g.ads.find(x => x.conta === c), [k2, t2] = situacao(a); return `<span class="pill p-${k2}">${t2}</span>`; }})))
+      f: g => { const a = g.ads.find(x => x.conta === c); if (!a) return `<span class="mut">—</span>`; const [k2, t2] = situacao(a); return `<span class="pill p-${k2}">${t2}</span>${ENG(a) ? `<br><span class="mut">aquecimento</span>` : ""}`; }})))
    .concat([
     {t: "Valor usado", v: g => g.gasto, f: g => fmt$(g.gasto), tot: x => fmt$(tot(x).gasto)},
+    {t: "Interações no aquecimento", v: g => g.engInter, f: g => g.engN ? fmtN(g.engInter) : "–"},
   ]).concat(KPI_COLS.filter(m => m.k !== "decisao").map(m => ({t: m.t, k: 1, custo: m.custo, v: g => m.v(g),
       f: g => { const v = m.v(g), c2 = m.cor ? m.cor(v) : ""; return c2 ? `<span class="${c2}">${m.f(v)}</span>` : m.f(v); }, tot: x => m.f(m.v(tot(x)))})))
    .concat(["impressoes", "cpm", "cpc", "ctr", "connect", "ic", "hook"].map(k => M.find(m => m.k === k)).filter(Boolean)

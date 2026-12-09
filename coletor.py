@@ -42,7 +42,7 @@ ACC_FIELDS = ",".join([
     "funding_source_details", "business{id,name}", "timezone_name",
 ])
 AD_FIELDS = ",".join([
-    "campaign_id", "campaign_name", "adset_id", "adset_name", "ad_id", "ad_name",
+    "campaign_id", "campaign_name", "objective", "adset_id", "adset_name", "ad_id", "ad_name",
     "spend", "impressions", "reach", "clicks", "inline_link_clicks", "outbound_clicks",
     "actions", "action_values", "video_thruplay_watched_actions",
     "video_p25_watched_actions", "video_p50_watched_actions",
@@ -236,6 +236,7 @@ def metricas(l):
         "lpv": acao(l.get("actions"), *LPV),
         "ic": acao(l.get("actions"), *IC),
         "leads": acao(l.get("actions"), *LEAD),
+        "interacoes": acao(l.get("actions"), "post_engagement"),
         "compras": acao(l.get("actions"), *COMPRA),
         "receita": acao(l.get("action_values"), *COMPRA),
         "video_3s": acao(l.get("actions"), *VIDEO3S),
@@ -338,7 +339,7 @@ def coletar(cfg):
                        % (c["id"], inicio)) for c in contas])
     # todos os anúncios (status, revisão, orçamento e horário de início)
     todos_ads = meta.lote([(c["id"], "%s/ads?fields=name,effective_status,configured_status,ad_review_feedback,"
-                            "created_time,updated_time,creative{image_hash,effective_object_story_id,object_story_spec{link_data{image_hash}}},campaign{name,effective_status,start_time,stop_time,"
+                            "created_time,updated_time,creative{image_hash,effective_object_story_id,object_story_spec{link_data{image_hash}}},campaign{name,objective,effective_status,start_time,stop_time,"
                             "daily_budget,lifetime_budget,bid_strategy},adset{name,effective_status,start_time,"
                             "end_time,daily_budget,lifetime_budget,bid_amount,optimization_goal}&limit=200&filtering=%s"
                             % (c["id"], urllib.parse.quote(json.dumps([{"field": "created_time", "operator": "GREATER_THAN",
@@ -366,6 +367,7 @@ def coletar(cfg):
                 "data": l.get("date_start"), "conta_id": c.get("account_id"), "conta": c.get("name"),
                 "moeda": moeda,
                 "campanha": l.get("campaign_name"), "campanha_id": l.get("campaign_id"),
+                "objetivo": l.get("objective", ""),
                 "conjunto": l.get("adset_name"), "conjunto_id": l.get("adset_id"),
                 "anuncio": l.get("ad_name"), "anuncio_id": l.get("ad_id"),
                 **metricas(l),
@@ -449,6 +451,7 @@ def coletar(cfg):
                 "id": ad.get("id"), "anuncio": ad.get("name"), "status": ad.get("effective_status"),
                 "status_config": ad.get("configured_status"),
                 "campanha": camp.get("name", ""), "campanha_status": camp.get("effective_status", ""),
+                "objetivo": camp.get("objective", ""),
                 "conjunto": cj.get("name", ""), "conjunto_status": cj.get("effective_status", ""),
                 "inicio": max(inicios, key=lambda t: datetime.strptime(t, "%Y-%m-%dT%H:%M:%S%z")) if inicios else "",
                 "fim": cj.get("end_time") or camp.get("stop_time") or "",
