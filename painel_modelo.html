@@ -264,6 +264,7 @@ function situacao(a) {
   if (s === "WITH_ISSUES") return ["bad", "Com problema", "bad"];
   if (s === "PENDING_REVIEW" || s === "IN_PROCESS") return ["warn", "Em análise", "rev"];
   if (s === "PREAPPROVED") return ["info", "Pré-aprovado", "ok"];
+  if (s === "PENDING_BILLING_INFO") return ["bad", "Sem forma de pagamento", "pause"];
   if (s === "PAUSED") return ["warn", "Desativado", "pause"];
   if (s === "ADSET_PAUSED") return ["warn", "Conjunto desativado", "pause"];
   if (s === "CAMPAIGN_PAUSED") return ["warn", "Campanha desativada", "pause"];
@@ -353,7 +354,8 @@ function alertas() {
   }
   for (const av of D.avisos || []) al.push([av.tipo || "warn", `${av.conta ? `<b>${esc(av.conta)}</b>: ` : ""}${esc(av.texto)}`]);
   const brancos = (D.anuncios || []).filter(a => a.white), nWhite = brancos.length;
-  if (nWhite) al.push(["warn", `<b>${esc([...new Set(brancos.map(a => a.conta))].join(", "))}</b>: nos ${nWhite} anúncios reprovados subimos uma imagem white; assim que aprovou, pausamos o conjunto.`]);
+  if (nWhite) { const pc = {}; brancos.forEach(a => pc[a.conta] = (pc[a.conta] || 0) + 1);
+    al.push(["warn", `Imagem white nos reprovados (${Object.entries(pc).map(([c, n]) => `<b>${esc(c)}</b>: ${n}`).join(" · ")}): assim que aprovou, pausamos o conjunto. Eles continuam contados como Reprovados.`]); }
   for (const e of D.erros.filter(e => e.onde !== "conferência com o Meta")) al.push(["warn", `Erro na coleta (${esc(e.onde)}): ${esc(e.erro)}`]);
   const li = ([k, t]) => `<li><span class="pill p-${k}">${k === "bad" ? "urgente" : "atenção"}</span> ${t}</li>`;
   document.getElementById("alertas").innerHTML = al.length ? `<b>Alertas (${al.length})</b><ul>${al.map(li).join("")}</ul>` : `<span class="pill p-ok">sem alertas</span>`;
@@ -414,7 +416,8 @@ function anuncios() {
       return `<span class="pill p-${k}">${t}</span>${sub ? `<br><span class="mut">${sub}</span>` : ""}`; }},
     {t: "Impressões hoje", v: a => a.hoje_impressoes ?? NaN, f: a => fmtN(a.hoje_impressoes), tot: x => fmtN(x.reduce((s2, a) => s2 + (a.hoje_impressoes || 0), 0))},
     {t: "Gasto hoje", v: a => brl(a.hoje_gasto, a.moeda), f: a => a.hoje_gasto == null ? "–" : fmt$(brl(a.hoje_gasto, a.moeda)), tot: x => fmt$(x.reduce((s2, a) => s2 + brl(a.hoje_gasto, a.moeda), 0))},
-    {t: "Orçamento", v: a => a.orcamento_dia == null ? -1 : brl(a.orcamento_dia, a.moeda), f: a => a.orcamento_dia != null ? `${din(a.orcamento_dia, a.moeda)}<br><span class="mut">diário${a.orcamento_nivel === "campanha" ? " · campanha" : ""}</span>` : a.orcamento_total != null ? `${din(a.orcamento_total, a.moeda)}<br><span class="mut">total</span>` : "–"},
+    {t: "Orçamento", v: a => a.orcamento_dia == null ? -1 : brl(a.orcamento_dia, a.moeda), f: a => a.orcamento_dia != null ? `${din(a.orcamento_dia, a.moeda)}<br><span class="mut">${a.moeda === "USD" ? `US$ ${a.orcamento_dia.toFixed(2)} · ` : ""}diário${a.orcamento_nivel === "campanha" ? " · campanha" : ""}</span>` : a.orcamento_total != null ? `${din(a.orcamento_total, a.moeda)}<br><span class="mut">total</span>` : "–"},
+    {t: "Lance", v: a => a.lance == null ? -1 : brl(a.lance, a.moeda), f: a => a.lance == null ? "–" : `${din(a.lance, a.moeda)}${a.moeda === "USD" ? `<br><span class="mut">US$ ${a.lance.toFixed(2)}</span>` : ""}`},
     {t: "Valor usado", v: a => a.gasto, f: a => fmt$(a.gasto), tot: x => fmt$(tot(x).gasto)},
   ].concat(KPI_COLS.map(m => ({t: m.t, k: 1, ref: m.ref, custo: m.custo, l: m.txt, v: a => m.v(a),
       f: a => { if (m.fs) return m.fs(a); const v = m.v(a), c = m.cor ? m.cor(v) : ""; return c ? `<span class="${c}">${m.f(v)}</span>` : m.f(v); },
@@ -423,7 +426,7 @@ function anuncios() {
       const v = m.v(a); return m.k === "roas" && isFinite(v) ? `<span class="${v >= 1 ? "pos" : "neg"}">${m.f(v)}</span>` : m.f(v); }, tot: x => m.f(m.v(tot(x)))})));
   const el = document.getElementById("t-ads");
   if (el._n !== cols.length) { el._ord = null; el._n = cols.length; }
-  tabela(el, cols, lista, {i: 5, d: -1});
+  tabela(el, cols, lista, {i: 6, d: -1});
   ajustaRolagem();
 }
 

@@ -11,6 +11,7 @@ Uso:  python3 coletor.py            (lê o .env ou as variáveis de ambiente)
       python3 coletor.py --exemplo  (dados fictícios, sem API)
 """
 import json
+import re
 import os
 import sys
 import time
@@ -64,9 +65,19 @@ def ler_white():
     try:
         with open(os.path.join(PASTA, "white.json"), encoding="utf-8") as f:
             w = json.load(f)
-        return {"anuncios": set(w.get("anuncios", [])), "imagens": list(w.get("imagens", []))}
+        return {"anuncios": set(w.get("anuncios", [])), "imagens": list(w.get("imagens", [])),
+                "hooks": {k: set(v) for k, v in (w.get("hooks_por_conta") or {}).items()}}
     except (OSError, ValueError):
-        return {"anuncios": set(), "imagens": []}
+        return {"anuncios": set(), "imagens": [], "hooks": {}}
+
+
+def eh_white(conta_id, nome, img):
+    if img and any(x.lower() in img.lower() for x in WHITE["imagens"]):
+        return True
+    if conta_id == "789503322573609" and nome in WHITE["anuncios"]:
+        return True
+    m = re.search(r"-HK(\d+)-", nome or "")
+    return bool(m) and int(m.group(1)) in WHITE["hooks"].get(conta_id, set())
 
 
 WHITE = ler_white()
@@ -447,8 +458,7 @@ def coletar(cfg):
             img = nome_img.get(hash_ad.get(ad.get("id")), "")
             item["imagem"] = img
             # a troca pela imagem white só aconteceu na EMAG 04 (os nomes se repetem nas outras contas)
-            item["white"] = c.get("account_id") == "789503322573609" and (item["anuncio"] in WHITE["anuncios"] or any(
-                w.lower() in img.lower() for w in WHITE["imagens"]))
+            item["white"] = eh_white(c.get("account_id"), item["anuncio"], img)
             # histórico: anúncio que já foi reprovado uma vez continua contado como reprovado
             if item["status"] == "DISAPPROVED" and item["id"] not in HIST_REPROV:
                 HIST_REPROV[item["id"]] = {"conta": item["conta"], "anuncio": item["anuncio"],
