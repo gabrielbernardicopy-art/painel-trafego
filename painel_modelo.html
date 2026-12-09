@@ -55,6 +55,13 @@
   tbody tr:hover td.k{background:color-mix(in srgb,var(--kpi) 14%,var(--card))}
   tfoot td{font-weight:700;position:sticky;bottom:0;background:var(--card)}
   tfoot td.k{background:var(--kpib)}
+  .ac{display:inline-flex;gap:4px;margin-top:4px}.ac button{font-size:12px;padding:1px 7px;border:1px solid var(--ln);border-radius:5px;background:var(--card);color:var(--tx);cursor:pointer}
+  .ac button.pa{color:#b45309}.ac button.at{color:#15803d}
+  #modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;z-index:50;padding:16px}
+  #modal.on{display:flex}#modal>div{background:var(--card);color:var(--tx);border-radius:12px;max-width:460px;width:100%;padding:18px;max-height:90vh;overflow:auto}
+  #modal h3{margin:0 0 8px}#modal .lin{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--ln)}
+  #modal .lin small{color:var(--mut);display:block}#modal .conf{background:var(--accb);border-radius:8px;padding:10px;margin-top:10px}
+  #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#111;color:#fff;padding:9px 14px;border-radius:8px;display:none;z-index:60;max-width:90vw}
   .pill{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px}
   .p-ok{background:var(--okb);color:var(--ok)}.p-bad{background:var(--badb);color:var(--bad)}.p-warn{background:var(--warnb);color:var(--warn)}.p-info{background:var(--accb);color:var(--acc)}
   .neg{color:var(--bad)}.pos{color:var(--ok)}
@@ -76,6 +83,8 @@
 </style>
 </head>
 <body>
+<div id="modal"><div id="modal-c"></div></div><div id="toast"></div>
+
 <header>
   <h1>Painel de Tráfego · Meta Ads</h1>
   <span class="mut" id="meta"></span>
@@ -105,6 +114,7 @@
     <select id="f-status"><option value="">Todos os status</option><option value="ok">Aprovados</option><option value="bad">Reprovados</option><option value="rev">Em análise</option><option value="pause">Pausados</option></select>
     <input id="busca" placeholder="Filtrar por nome" size="22">
     <button class="b" id="bt-met">Escolher métricas</button>
+    <button class="b" id="bt-acoes" title="Pausar, ativar e mudar orçamento direto do painel">🔒 Liberar ações</button>
     <span class="setas"><button class="b" id="esq" title="Rolar para a esquerda">◀</button> <button class="b" id="dir" title="Rolar para a direita (mais métricas)">▶</button></span>
   </div>
   <div id="metricas"><div class="grid" id="met-grid"></div>
@@ -125,7 +135,7 @@
   </div>
   <div id="rola-topo"><div></div></div>
   <div class="wrap" id="wrap-ads"><table id="t-ads"></table></div>
-  <p class="ajuda">Colunas em roxo = métricas de corte, com as metas do relatório de criativos da Aline (UTMify, 7 dias até 01/12): <b>Priorizar</b> = 3+ vendas, CPA &lt; R$ 70 e custo por IC &lt; R$ 30 · <b>Excluir</b> = gasto &gt; R$ 90, zero vendas e custo por IC acima de R$ 30 · <b>CPA acima de R$ 70</b> · <b>Retestar</b> = 1–2 vendas com CPA dentro da meta. Verde = dentro da meta, vermelho = fora. A linha amarela no topo da tabela é a média do relatório (todos os criativos, 7 dias até 01/12), só para comparar. Vendas, CPA e conversão do checkout por anúncio vêm do pixel do Meta; no topo, as vendas vêm da Hubla (tempo real). Hook rate = visualizações de 3s ÷ impressões. Hold rate = ThruPlay ÷ visualizações de 3s. Connect rate = vis. da página ÷ cliques no link. Clique numa coluna para ordenar.</p>
+  <p class="ajuda">Colunas em roxo = métricas de corte, com as metas do relatório de criativos da Aline (UTMify, 7 dias até 01/12): <b>Priorizar</b> = 3+ vendas, CPA &lt; R$ 70 e custo por IC &lt; R$ 30 · <b>Excluir</b> = gasto &gt; R$ 90, zero vendas e custo por IC acima de R$ 30 · <b>CPA acima de R$ 70</b> · <b>Retestar</b> = 1–2 vendas com CPA dentro da meta. Verde = dentro da meta, vermelho = fora. A linha amarela no topo da tabela é a média do relatório (todos os criativos, 7 dias até 01/12), só para comparar. Vendas, CPA e conversão do checkout por anúncio vêm do pixel do Meta; no topo, as vendas vêm da Hubla (tempo real). Hook rate = visualizações de 3s ÷ impressões. Hold rate = ThruPlay ÷ visualizações de 3s. Connect rate = vis. da página ÷ cliques no link. Clique numa coluna para ordenar. <b>Ações:</b> em "Liberar ações", com a senha do painel, aparecem os botões de pausar, ativar e mudar o orçamento diário. Toda ação pede confirmação, vai direto ao Meta e fica no registro (quem, o quê e quando). Os números da tabela se atualizam na coleta seguinte, em até 15 minutos.</p>
   </div>
 </main>
 
@@ -429,7 +439,7 @@ function anuncios() {
         : t === "Preparando para veicular" ? `início ${fmtBR(a.inicio)} · 0 impressões hoje · o Meta leva até 12h`
         : t === "Veiculando" ? `hoje: ${fmtN(a.hoje_impressoes)} impressões · ${fmt$(brl(a.hoje_gasto, a.moeda))}`
         : a.inicio && t !== "Reprovado" ? `início ${fmtBR(a.inicio)}` : "";
-      return `<span class="pill p-${k}">${t}</span>${sub ? `<br><span class="mut">${sub}</span>` : ""}`; }},
+      return `<span class="pill p-${k}">${t}</span>${sub ? `<br><span class="mut">${sub}</span>` : ""}${botoes(a)}`; }},
     {t: "Impressões hoje", v: a => a.hoje_impressoes ?? NaN, f: a => fmtN(a.hoje_impressoes), tot: x => fmtN(x.reduce((s2, a) => s2 + (a.hoje_impressoes || 0), 0))},
     {t: "Gasto hoje", v: a => brl(a.hoje_gasto, a.moeda), f: a => a.hoje_gasto == null ? "–" : fmt$(brl(a.hoje_gasto, a.moeda)), tot: x => fmt$(x.reduce((s2, a) => s2 + brl(a.hoje_gasto, a.moeda), 0))},
     {t: "Orçamento", v: a => a.orcamento_dia == null ? -1 : brl(a.orcamento_dia, a.moeda), f: a => a.orcamento_dia != null ? `${din(a.orcamento_dia, a.moeda)}<br><span class="mut">${a.moeda === "USD" ? `US$ ${a.orcamento_dia.toFixed(2)} · ` : ""}diário${a.orcamento_nivel === "campanha" ? " · campanha" : ""}</span>` : a.orcamento_total != null ? `${din(a.orcamento_total, a.moeda)}<br><span class="mut">total</span>` : "–"},
@@ -489,6 +499,110 @@ if (idadeMin > 45) document.getElementById("alertas").insertAdjacentHTML("before
 document.getElementById("meta").textContent = `Atualizado ${fmtD(D.gerado_em)} (há ${idadeMin} min) · ${D.contas.map(c => c.nome).join(", ")} · dados desde ${fmtDia(D.inicio)} · US$ 1 = R$ ${FX.toFixed(2)} · valores em R$`;
 for (const id of ["de", "ate"]) { const e = document.getElementById(id); e.min = D.inicio; e.max = D.hoje; }
 document.getElementById("de").value = D.inicio; document.getElementById("ate").value = D.hoje;
+// ---------- ações no Meta (pausar, ativar, orçamento) pelo servidor do painel, com senha
+const ACOES_URL = "https://painel-trafego-acoes.hubla.workers.dev";
+const ses = {get: k => { try { return sessionStorage.getItem(k) || ""; } catch (e) { return ""; } },
+  set: (k, v) => { try { v ? sessionStorage.setItem(k, v) : sessionStorage.removeItem(k); } catch (e) {} }};
+let SENHA = ses.get("painel_senha"), QUEM = ses.get("painel_quem");
+const ativo = s => s === "ACTIVE";
+const NIV = {anuncio: "anúncio", conjunto: "conjunto", campanha: "campanha"};
+const DO = n => (n === "campanha" ? "da " : "do ") + NIV[n], NO = n => (n === "campanha" ? "na " : "no ") + NIV[n], O = n => (n === "campanha" ? "a " : "o ") + NIV[n];
+function toast(t, ms = 4000) { const e = document.getElementById("toast"); e.innerHTML = t; e.style.display = "block"; clearTimeout(e._t); e._t = setTimeout(() => e.style.display = "none", ms); }
+function modal(html) { document.getElementById("modal-c").innerHTML = html; document.getElementById("modal").classList.add("on"); }
+function fecha() { document.getElementById("modal").classList.remove("on"); }
+document.getElementById("modal").addEventListener("click", e => { if (e.target.id === "modal" || e.target.dataset.fecha !== undefined) fecha(); });
+async function chamar(rota, corpo) {
+  const r = await fetch(ACOES_URL + rota, {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({senha: SENHA, quem: QUEM, ...corpo})});
+  const j = await r.json().catch(() => ({erro: "resposta inválida"}));
+  if (r.status === 401) { SENHA = ""; ses.set("painel_senha", ""); botaoAcoes(); anuncios(); }
+  if (!r.ok || j.erro) throw new Error(j.erro || ("erro " + r.status));
+  return j;
+}
+function botaoAcoes() {
+  const b = document.getElementById("bt-acoes");
+  b.textContent = SENHA ? "🔓 Ações liberadas · registro" : "🔒 Liberar ações";
+}
+document.getElementById("bt-acoes").onclick = () => SENHA ? verLog() : modal(`<h3>Liberar ações</h3>
+  <p class="mut">Com a senha do painel, aparecem os botões de pausar, ativar e mudar orçamento. Fica liberado só nesta aba do navegador.</p>
+  <p><input id="m-quem" placeholder="Seu nome (vai no registro)" value="${esc(QUEM)}" style="width:100%"></p>
+  <p><input id="m-senha" type="password" placeholder="Senha do painel" style="width:100%" autocomplete="current-password"></p>
+  <p><button class="b" id="m-ok">Entrar</button> <button class="b" data-fecha>Cancelar</button> <span id="m-msg" class="neg"></span></p>`) || setTimeout(() => {
+  const ir = async () => {
+    SENHA = document.getElementById("m-senha").value; QUEM = document.getElementById("m-quem").value.trim();
+    try { await chamar("/entrar", {}); ses.set("painel_senha", SENHA); ses.set("painel_quem", QUEM); fecha(); botaoAcoes(); anuncios(); toast("Ações liberadas nesta aba."); }
+    catch (e) { SENHA = ""; document.getElementById("m-msg").textContent = e.message; }
+  };
+  document.getElementById("m-ok").onclick = ir;
+  document.getElementById("m-senha").onkeydown = e => { if (e.key === "Enter") ir(); };
+  document.getElementById("m-senha").focus();
+}, 0);
+async function verLog() {
+  modal(`<h3>Registro de ações</h3><p class="mut">Carregando…</p>`);
+  try {
+    const {acoes} = await chamar("/log", {});
+    const fmtV = (x) => x.acao === "orcamento" ? `orçamento ${x.de} → ${x.para}` : `${x.de === "ACTIVE" ? "ativo" : "pausado"} → ${x.para === "ACTIVE" ? "ativo" : "pausado"}`;
+    modal(`<h3>Registro de ações</h3>${acoes.length ? acoes.map(x => `<div class="lin"><div><b>${esc(x.nome || x.id)}</b><small>${NIV[x.nivel] || x.nivel} · ${fmtV(x)} · ${esc(x.quem || "sem nome")} · ${fmtBR(x.quando)}</small></div></div>`).join("") : "<p class='mut'>Nenhuma ação ainda.</p>"}
+      <p><button class="b" data-fecha>Fechar</button> <button class="b" id="m-sair">Bloquear ações nesta aba</button></p>`);
+    document.getElementById("m-sair").onclick = () => { SENHA = ""; ses.set("painel_senha", ""); fecha(); botaoAcoes(); anuncios(); };
+  } catch (e) { modal(`<h3>Registro de ações</h3><p class="neg">${esc(e.message)}</p><p><button class="b" data-fecha>Fechar</button></p>`); }
+}
+function botoes(a) {
+  if (!SENHA || !a.id || !a.conjunto_id) return "";
+  return `<br><span class="ac"><button class="${ativo(a.status_config) ? "pa" : "at"}" onclick="pedirStatus('${a.id}','anuncio')">${ativo(a.status_config) ? "⏸ Pausar" : "▶ Ativar"}</button><button onclick="abrirAcoes('${a.id}')">⋯ Conjunto, campanha, orçamento</button></span>`;
+}
+const adPorId = id => (D.anuncios || []).find(a => a.id === id);
+function itemDe(a, nivel) {
+  if (nivel === "anuncio") return {id: a.id, nome: a.anuncio, status: a.status_config};
+  if (nivel === "conjunto") return {id: a.conjunto_id, nome: a.conjunto, status: a.conjunto_config || a.conjunto_status};
+  return {id: a.campanha_id, nome: a.campanha, status: a.campanha_config || a.campanha_status};
+}
+function abrirAcoes(id) {
+  const a = adPorId(id); if (!a) return;
+  const lin = nivel => { const it = itemDe(a, nivel), on = ativo(it.status);
+    return `<div class="lin"><div><b>${NIV[nivel][0].toUpperCase() + NIV[nivel].slice(1)}</b><small>${esc(it.nome)} · ${on ? "ativo" : "pausado"}</small></div>
+      <button class="b" onclick="pedirStatus('${a.id}','${nivel}')">${on ? "⏸ Pausar" : "▶ Ativar"}</button></div>`; };
+  const nivOrc = a.orcamento_nivel === "campanha" ? "campanha" : "conjunto";
+  const orc = a.orcamento_dia != null ? `<div class="lin"><div><b>Orçamento diário</b><small>${NO(nivOrc)} · atual ${a.moeda} ${a.orcamento_dia.toFixed(2)}</small></div>
+      <span><input id="m-orc" type="number" min="1" step="1" style="width:90px" value="${a.orcamento_dia}"> <button class="b" onclick="pedirOrc('${a.id}')">Mudar</button></span></div>`
+    : `<div class="lin"><div><b>Orçamento</b><small>${a.orcamento_total != null ? "orçamento total; mude pelo Gerenciador" : "sem orçamento diário"}</small></div></div>`;
+  modal(`<h3>${esc(a.anuncio)}</h3><p class="mut">${esc(a.conta)}</p>${lin("anuncio")}${lin("conjunto")}${lin("campanha")}${orc}<div id="m-conf"></div>
+    <p><button class="b" data-fecha>Fechar</button></p>`);
+}
+function confirmar(texto, fn) {
+  const box = document.getElementById("m-conf") || (abrirVazio(), document.getElementById("m-conf"));
+  box.innerHTML = `<div class="conf"><b>Confirmar:</b> ${texto}<p><button class="b" id="m-sim">Confirmar</button> <button class="b" id="m-nao">Cancelar</button> <span id="m-msg"></span></p></div>`;
+  document.getElementById("m-nao").onclick = () => box.innerHTML = "";
+  document.getElementById("m-sim").onclick = async () => {
+    const msg = document.getElementById("m-msg"); msg.textContent = "Enviando ao Meta…"; document.getElementById("m-sim").disabled = true;
+    try { await fn(); } catch (e) { msg.className = "neg"; msg.textContent = e.message; document.getElementById("m-sim").disabled = false; }
+  };
+}
+function abrirVazio() { modal(`<div id="m-conf"></div><p><button class="b" data-fecha>Fechar</button></p>`); }
+function pedirStatus(id, nivel) {
+  const a = adPorId(id), it = itemDe(a, nivel), novo = ativo(it.status) ? "PAUSED" : "ACTIVE";
+  if (!document.getElementById("m-conf")) abrirAcoes(id);
+  confirmar(`${novo === "PAUSED" ? "pausar" : "ativar"} ${O(nivel)} <b>${esc(it.nome)}</b> na ${esc(a.conta)}?${nivel !== "anuncio" ? ` <span class="mut">(vale para todos os anúncios ${nivel === "campanha" ? "dela" : "dele"})</span>` : ""}`, async () => {
+    const r = await chamar("/acao", {tipo: "status", nivel, id: it.id, valor: novo});
+    for (const x of D.anuncios) {
+      if (nivel === "anuncio" && x.id === it.id) { x.status_config = r.status; x.status = r.effective_status; }
+      if (nivel === "conjunto" && x.conjunto_id === it.id) { x.conjunto_status = r.status; x.conjunto_config = r.status; if (r.status === "PAUSED" && x.status === "ACTIVE") x.status = "ADSET_PAUSED"; if (r.status === "ACTIVE" && x.status === "ADSET_PAUSED" && ativo(x.status_config)) x.status = "ACTIVE"; }
+      if (nivel === "campanha" && x.campanha_id === it.id) { x.campanha_status = r.status; x.campanha_config = r.status; if (r.status === "PAUSED" && /^(ACTIVE|ADSET_PAUSED)$/.test(x.status)) x.status = "CAMPAIGN_PAUSED"; if (r.status === "ACTIVE" && x.status === "CAMPAIGN_PAUSED") x.status = ativo(x.conjunto_config) && ativo(x.status_config) ? "ACTIVE" : "ADSET_PAUSED"; }
+    }
+    fecha(); tudo(); toast(`${NIV[nivel][0].toUpperCase() + NIV[nivel].slice(1)} ${r.status === "PAUSED" ? (nivel === "campanha" ? "pausada" : "pausado") : (nivel === "campanha" ? "ativada" : "ativado")} no Meta: ${esc(r.nome)}`);
+  });
+}
+function pedirOrc(id) {
+  const a = adPorId(id), nivel = a.orcamento_nivel === "campanha" ? "campanha" : "conjunto", it = itemDe(a, nivel);
+  const v = Number(document.getElementById("m-orc").value);
+  if (!(v >= 1)) return toast("Valor inválido");
+  confirmar(`mudar o orçamento diário ${DO(nivel)} <b>${esc(it.nome)}</b> de <b>${a.moeda} ${a.orcamento_dia.toFixed(2)}</b> para <b>${a.moeda} ${v.toFixed(2)}</b>?`, async () => {
+    const r = await chamar("/acao", {tipo: "orcamento", nivel, id: it.id, valor: v});
+    for (const x of D.anuncios) if ((nivel === "conjunto" ? x.conjunto_id : x.campanha_id) === it.id) x.orcamento_dia = r.orcamento;
+    fecha(); tudo(); toast(`Orçamento de ${esc(r.nome)}: ${a.moeda} ${r.de} → ${a.moeda} ${r.orcamento}`);
+  });
+}
+botaoAcoes();
+
 // ---------- aba "100% aprovados": aprovado em todas as contas, nunca reprovado em nenhuma
 // mesmo hook nas contas (ALINE-R1-C5-HK13-13 nas de venda, ENGAJ-ALINE-HK13-13 no aquecimento)
 const chaveAd = nome => { const m = String(nome || "").match(/HK(\d+)/i); return m ? "HK" + +m[1] : nome; };

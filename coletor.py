@@ -360,8 +360,8 @@ def coletar(cfg):
                        % (c["id"], inicio)) for c in contas])
     # todos os anúncios (status, revisão, orçamento e horário de início)
     todos_ads = meta.lote([(c["id"], "%s/ads?fields=name,effective_status,configured_status,ad_review_feedback,"
-                            "created_time,updated_time,creative{image_hash,effective_object_story_id,object_story_spec{link_data{image_hash}}},campaign{name,objective,effective_status,start_time,stop_time,"
-                            "daily_budget,lifetime_budget,bid_strategy},adset{name,effective_status,start_time,"
+                            "created_time,updated_time,creative{image_hash,effective_object_story_id,object_story_spec{link_data{image_hash}}},campaign{name,objective,status,effective_status,start_time,stop_time,"
+                            "daily_budget,lifetime_budget,bid_strategy},adset{name,status,effective_status,start_time,"
                             "end_time,daily_budget,lifetime_budget,bid_amount,optimization_goal}&limit=200%s"
                             % (c["id"], filtro_camp(c, [{"field": "created_time", "operator": "GREATER_THAN",
                                 "value": int(datetime.strptime(inicio, "%Y-%m-%d").replace(tzinfo=TZ_SP).timestamp()) - 86400}])))
@@ -472,6 +472,8 @@ def coletar(cfg):
                 "id": ad.get("id"), "anuncio": ad.get("name"), "status": ad.get("effective_status"),
                 "status_config": ad.get("configured_status"),
                 "campanha": camp.get("name", ""), "campanha_status": camp.get("effective_status", ""),
+                "campanha_id": camp.get("id", ""), "conjunto_id": cj.get("id", ""),
+                "campanha_config": camp.get("status", ""), "conjunto_config": cj.get("status", ""),
                 "objetivo": camp.get("objective", ""),
                 "conjunto": cj.get("name", ""), "conjunto_status": cj.get("effective_status", ""),
                 "inicio": max(inicios, key=lambda t: datetime.strptime(t, "%Y-%m-%dT%H:%M:%S%z")) if inicios else "",

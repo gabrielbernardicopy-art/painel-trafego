@@ -1,0 +1,16 @@
+name = "painel-trafego-acoes"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[vars]
+# contas que o painel pode alterar (sem act_)
+CONTAS = "789503322573609,4287607688162139,1389104370101975,640462632106693,1462207788441992,926456057099656,491171672407810"
+# contas compartilhadas com outros produtos: só estas campanhas (conta:campanha,...)
+SO_CAMP = "926456057099656:120247746307380138,491171672407810:120254160257590421"
+# trava de segurança: orçamento diário máximo aceito, na moeda da conta
+ORC_MAX = "1000"
+
+[[kv_namespaces]]
+binding = "LOG"
+id = "91774675dbe14f39b9371c88ecfb2ce7"
