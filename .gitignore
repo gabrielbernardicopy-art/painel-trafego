@@ -9,3 +9,6 @@ site/
 __pycache__/
 .DS_Store
 disparar.log
+.senha-painel
+hubla/.wrangler/
+acoes/.wrangler/
