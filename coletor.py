@@ -198,6 +198,26 @@ def metricas(l):
     }
 
 
+def conferir(meta_total, linhas_conta):
+    """Compara a soma das linhas por anúncio com o total que o Meta calcula para a conta."""
+    if isinstance(meta_total, dict):
+        return {"status": "sem_dados", "diferencas": [meta_total.get("erro", "")]}
+    m = metricas((meta_total or [{}])[0] if meta_total else {})
+    soma = {}
+    for x in linhas_conta:
+        for k in m:
+            soma[k] = soma.get(k, 0.0) + (x.get(k) or 0.0)
+    nomes = {"gasto": "gasto", "impressoes": "impressões", "cliques": "cliques", "cliques_link": "cliques no link",
+             "lpv": "vis. página", "ic": "IC", "compras": "compras", "video_3s": "vis. 3s"}
+    dif = []
+    for k, n in nomes.items():
+        a, b = soma.get(k, 0.0), m.get(k, 0.0)
+        if abs(a - b) > max(0.011, abs(b) * 0.002):
+            dif.append("%s: painel %.2f, Meta %.2f" % (n, a, b))
+    return {"status": "diferente" if dif else "ok", "diferencas": dif,
+            "meta": {k: m.get(k, 0.0) for k in nomes}}
+
+
 def cotacao(cfg):
     try:
         r = http("https://economia.awesomeapi.com.br/json/last/USD-BRL", tentativas=2)
@@ -226,6 +246,9 @@ def coletar(cfg):
     # métricas por anúncio e por dia, desde o início
     por_ad = meta.lote([(c["id"], "%s/insights?level=ad&time_increment=1&time_range=%s&fields=%s&limit=500"
                          % (c["id"], faixa, AD_FIELDS)) for c in contas])
+    # totais calculados pelo próprio Meta, por conta, para conferir a soma do painel
+    totais_meta = meta.lote([(c["id"], "%s/insights?time_range=%s&fields=spend,impressions,clicks,inline_link_clicks,actions"
+                              % (c["id"], faixa)) for c in contas])
     # cobranças, cartão e status, desde o início
     ativ = meta.lote([(c["id"], "%s/activities?fields=event_type,event_time,extra_data&since=%s&limit=500"
                        % (c["id"], inicio)) for c in contas])
@@ -255,6 +278,11 @@ def coletar(cfg):
                 "anuncio": l.get("ad_name"), "anuncio_id": l.get("ad_id"),
                 **metricas(l),
             })
+
+        conferencia = conferir(totais_meta.get(cid), [x for x in linhas if x["conta_id"] == c.get("account_id")])
+        if conferencia["status"] == "diferente":
+            erros.append({"conta": c.get("name"), "onde": "conferência com o Meta",
+                          "erro": "; ".join(conferencia["diferencas"])})
 
         pagos, ultima, falhas, estornos = 0.0, None, 0, 0.0
         evs = ativ.get(cid)
@@ -321,7 +349,7 @@ def coletar(cfg):
             "a_pagar": num(c.get("balance")) / 100.0,
             "limite": num(c.get("spend_cap")) / 100.0,
             "pago_periodo": pagos, "ultima_cobranca": ultima,
-            "cobrancas_falhas": falhas, "estornos": estornos,
+            "cobrancas_falhas": falhas, "estornos": estornos, "conferencia": conferencia,
         })
 
     usd, fonte_cot = cotacao(cfg)

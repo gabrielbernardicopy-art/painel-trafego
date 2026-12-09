@@ -89,7 +89,7 @@
       <p class="ajuda"><button class="b" id="met-pad">Voltar ao padrão</button> <button class="b" id="met-tudo">Marcar todas</button></p>
     </div>
     <div class="wrap"><table id="t-desemp"></table></div>
-    <p class="ajuda">Compras, receita e ROAS vêm do pixel (janela do Meta). Hook rate = visualizações de 3s ÷ impressões. Hold rate = ThruPlay ÷ visualizações de 3s. Clique numa coluna para ordenar.</p>
+    <p class="ajuda">Compras, receita e ROAS vêm do pixel (janela do Meta). Hook rate = visualizações de 3s ÷ impressões. Hold rate = ThruPlay ÷ visualizações de 3s. Connect rate = vis. da página ÷ cliques no link. A cada atualização o painel confere, conta por conta, se a soma bate com o total do Meta (aba Contas e cobrança). Clique numa coluna para ordenar.</p>
   </section>
   <section class="sec" id="s-contas"><div class="wrap"><table id="t-contas"></table></div>
     <p class="ajuda">"A pagar" e "limite" são o valor atual da conta. "Pago ao Meta" soma cobranças no cartão e créditos (Pix) desde o início do painel.</p></section>
@@ -210,7 +210,7 @@ function topo(ls) {
   const a = agrega(ls);
   const cards = [["Valor gasto", fmt$(a.gasto)], ["Conversões", fmtN(a.compras)], ["CPA", fmt$(dv(a.gasto, a.compras))], ["ROAS", fmtX(dv(a.receita, a.gasto))],
     ["Initiate checkout", fmtN(a.ic)], ["Custo por IC", fmt$(dv(a.gasto, a.ic))], ["CPC (link)", fmt$(dv(a.gasto, a.cliques_link))],
-    ["CPM", fmt$(dv(a.gasto, a.impressoes) * 1000)], ["CTR (link)", fmtP(dv(a.cliques_link, a.impressoes))], ["Hook rate", fmtP(dv(a.video_3s, a.impressoes))]];
+    ["CPM", fmt$(dv(a.gasto, a.impressoes) * 1000)], ["CTR (link)", fmtP(dv(a.cliques_link, a.impressoes))], ["Connect rate", fmtP(dv(a.lpv, a.cliques_link))], ["Hook rate", fmtP(dv(a.video_3s, a.impressoes))]];
   document.getElementById("cards").innerHTML = cards.map(([t, v]) => `<div class="card"><b>${v}</b><span>${t}</span></div>`).join("");
   const [x, y] = faixa();
   document.getElementById("per-txt").textContent = x === y ? fmtDia(x) : `${fmtDia(x)} a ${fmtDia(y)}`;
@@ -286,6 +286,9 @@ function contas(ls) {
   const G = (c, k) => (g[c.id] || {})[k] || 0;
   tabela("t-contas", [
     {t: "Conta", l: 1, v: c => c.nome, f: c => `<div class="nome">${esc(c.nome)}</div><span class="mut">${esc(c.id)}${c.moeda === "USD" ? " · conta em US$" : ""}</span>`, tot: ls2 => `${ls2.length} contas`},
+    {t: "Conferido com o Meta", l: 1, v: c => (c.conferencia || {}).status, f: c => { const k = (c.conferencia || {}).status;
+      return k === "ok" ? `<span class="pill p-ok" title="Soma do painel = total do Meta (gasto, impressões, cliques, vis. página, IC, compras, vis. 3s) desde o início">bate ✓</span>`
+        : k === "diferente" ? `<span class="pill p-bad" title="${esc(c.conferencia.diferencas.join(" | "))}">diferente</span>` : `<span class="pill p-warn">sem conferência</span>`; }},
     {t: "BM", l: 1, v: c => c.bm},
     {t: "Status", l: 1, v: c => c.status, f: pill},
     {t: "Cartão / pagamento", l: 1, v: c => c.cartao, f: c => esc(c.cartao || (c.prepaga ? "pré-paga" : "–"))},
