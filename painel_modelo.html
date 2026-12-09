@@ -92,6 +92,7 @@
 
   <h2>Anúncios <span class="mut" id="ads-resumo"></span></h2>
   <div class="bar">
+    <select id="f-conta"><option value="">Todas as contas</option></select>
     <input id="busca" placeholder="Filtrar por nome" size="22">
     <button class="b" id="bt-met">Escolher métricas</button>
     <span class="setas"><button class="b" id="esq" title="Rolar para a esquerda">◀</button> <button class="b" id="dir" title="Rolar para a direita (mais métricas)">▶</button></span>
@@ -350,8 +351,8 @@ function alertas() {
     else if (/fail|decline/.test(r.tipo)) al.push(["bad", `<b>${esc(r.conta)}</b>: cobrança recusada em ${fmtD(r.data)}`]);
   }
   for (const av of D.avisos || []) al.push([av.tipo || "warn", `${av.conta ? `<b>${esc(av.conta)}</b>: ` : ""}${esc(av.texto)}`]);
-  const nWhite = (D.anuncios || []).filter(a => a.white).length;
-  if (nWhite) al.push(["warn", `Nos ${nWhite} anúncios reprovados subimos uma imagem white; assim que aprovou, pausamos o conjunto.`]);
+  const brancos = (D.anuncios || []).filter(a => a.white), nWhite = brancos.length;
+  if (nWhite) al.push(["warn", `<b>${esc([...new Set(brancos.map(a => a.conta))].join(", "))}</b>: nos ${nWhite} anúncios reprovados subimos uma imagem white; assim que aprovou, pausamos o conjunto.`]);
   for (const e of D.erros.filter(e => e.onde !== "conferência com o Meta")) al.push(["warn", `Erro na coleta (${esc(e.onde)}): ${esc(e.erro)}`]);
   const li = ([k, t]) => `<li><span class="pill p-${k}">${k === "bad" ? "urgente" : "atenção"}</span> ${t}</li>`;
   document.getElementById("alertas").innerHTML = al.length ? `<b>Alertas (${al.length})</b><ul>${al.map(li).join("")}</ul>` : `<span class="pill p-ok">sem alertas</span>`;
@@ -375,7 +376,7 @@ function tabela(el, cols, linhas, ordPadrao) {
     });
     const cls = c2 => [c2.l ? "l" : "", c2.k ? "k" : "", c2.fix ? "fix" : ""].join(" ");
     el.innerHTML = `<thead><tr>${cols.map((c2, i) => `<th class="${cls(c2)}" data-i="${i}">${c2.t}${ord.i === i ? (ord.d > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}</tr>${cols.some(c2 => c2.ref) ? `<tr class="ref">${cols.map(c2 => `<td class="${cls(c2)}">${c2.ref ? c2.ref() : ""}</td>`).join("")}</tr>` : ""}</thead>
-      <tbody>${ls.map(r => `<tr>${cols.map((c2, i) => `<td class="${cls(c2)}">${r._reprov ? (i === 0 ? `<div class="nome">${esc(r.anuncio)}</div>` : i === 1 ? c2.f(r) : "") : c2.f(r)}</td>`).join("")}</tr>`).join("") || `<tr><td class="l" colspan="${cols.length}">Nenhum anúncio.</td></tr>`}</tbody>
+      <tbody>${ls.map(r => `<tr>${cols.map((c2, i) => `<td class="${cls(c2)}">${r._reprov ? (i === 0 ? `<div class="nome">${esc(r.anuncio)}</div><span class="mut">${esc(r.conta || "")}</span>` : i === 1 ? c2.f(r) : "") : c2.f(r)}</td>`).join("")}</tr>`).join("") || `<tr><td class="l" colspan="${cols.length}">Nenhum anúncio.</td></tr>`}</tbody>
       <tfoot><tr>${cols.map(c2 => `<td class="${cls(c2)}">${c2.tot ? c2.tot(ls) : ""}</td>`).join("")}</tr></tfoot>`;
     el.querySelectorAll("th").forEach(th => th.onclick = () => {
       const i = +th.dataset.i;
@@ -398,11 +399,11 @@ function anuncios() {
   document.getElementById("ads-resumo").innerHTML = `<span class="pill p-ok">${cont.ok} aprovados</span> <span class="pill p-bad">${cont.bad} reprovados</span> <span class="pill p-warn">${cont.rev} em análise</span> <span class="pill p-warn">${cont.pause} desativados</span>`;
   const q = st.busca.toLowerCase();
   base.forEach(a => a._reprov = situacao(a)[1] === "Reprovado");
-  const lista = base.filter(a => (!st.filtro || situacao(a)[2] === st.filtro) && (!q || [a.anuncio, a.campanha, a.conjunto].join(" ").toLowerCase().includes(q)));
+  const lista = base.filter(a => (!st.conta || a.conta === st.conta) && (!st.filtro || situacao(a)[2] === st.filtro) && (!q || [a.anuncio, a.campanha, a.conjunto].join(" ").toLowerCase().includes(q)));
   const tot = ls2 => agrega(ls2.flatMap(a => a._rows));
   const din = (v, m) => v == null ? "–" : fmt$(brl(v, m));
   const cols = [
-    {t: "Anúncio", l: 1, fix: 1, ref: () => "Média do relatório <span class='mut'>(UTMify, 7 dias até 01/12)</span>", v: a => a.anuncio, f: a => `<div class="nome" title="${esc(a.anuncio)}">${esc(a.anuncio)}</div><span class="mut">${esc(a.conjunto)}</span>`, tot: x => `Resultados de ${x.length} anúncios`},
+    {t: "Anúncio", l: 1, fix: 1, ref: () => "Média do relatório <span class='mut'>(UTMify, 7 dias até 01/12)</span>", v: a => a.anuncio, f: a => `<div class="nome" title="${esc(a.anuncio)}">${esc(a.anuncio)}</div><span class="mut">${esc(a.conta || "")}</span>`, tot: x => `Resultados de ${x.length} anúncios`},
     {t: "Veiculação", l: 1, v: a => situacao(a)[1], f: a => {
       const [k, t] = situacao(a);
       const sub = t === "Programado" ? `início ${fmtBR(a.inicio)} · ${falta(a.inicio)}`
@@ -412,7 +413,7 @@ function anuncios() {
       return `<span class="pill p-${k}">${t}</span>${sub ? `<br><span class="mut">${sub}</span>` : ""}`; }},
     {t: "Impressões hoje", v: a => a.hoje_impressoes ?? NaN, f: a => fmtN(a.hoje_impressoes), tot: x => fmtN(x.reduce((s2, a) => s2 + (a.hoje_impressoes || 0), 0))},
     {t: "Gasto hoje", v: a => brl(a.hoje_gasto, a.moeda), f: a => a.hoje_gasto == null ? "–" : fmt$(brl(a.hoje_gasto, a.moeda)), tot: x => fmt$(x.reduce((s2, a) => s2 + brl(a.hoje_gasto, a.moeda), 0))},
-    {t: "Orçamento", v: a => a.orcamento_dia == null ? -1 : brl(a.orcamento_dia, a.moeda), f: a => a.orcamento_dia != null ? `${din(a.orcamento_dia, a.moeda)}<br><span class="mut">diário</span>` : a.orcamento_total != null ? `${din(a.orcamento_total, a.moeda)}<br><span class="mut">total</span>` : "–"},
+    {t: "Orçamento", v: a => a.orcamento_dia == null ? -1 : brl(a.orcamento_dia, a.moeda), f: a => a.orcamento_dia != null ? `${din(a.orcamento_dia, a.moeda)}<br><span class="mut">diário${a.orcamento_nivel === "campanha" ? " · campanha" : ""}</span>` : a.orcamento_total != null ? `${din(a.orcamento_total, a.moeda)}<br><span class="mut">total</span>` : "–"},
     {t: "Valor usado", v: a => a.gasto, f: a => fmt$(a.gasto), tot: x => fmt$(tot(x).gasto)},
   ].concat(KPI_COLS.map(m => ({t: m.t, k: 1, ref: m.ref, custo: m.custo, l: m.txt, v: a => m.v(a),
       f: a => { if (m.fs) return m.fs(a); const v = m.v(a), c = m.cor ? m.cor(v) : ""; return c ? `<span class="${c}">${m.f(v)}</span>` : m.f(v); },
@@ -468,6 +469,10 @@ const seg = (id, attr, fn) => document.getElementById(id).addEventListener("clic
 seg("per", "p", p => { st.per = p; document.getElementById("custom").style.display = p === "custom" ? "" : "none"; tudo(); });
 document.getElementById("de").oninput = e => { st.de = e.target.value; tudo(); };
 document.getElementById("ate").oninput = e => { st.ate = e.target.value; tudo(); };
+const selConta = document.getElementById("f-conta");
+for (const c of D.contas) selConta.insertAdjacentHTML("beforeend", `<option>${esc(c.nome)}</option>`);
+if (D.contas.length < 2) selConta.style.display = "none";
+selConta.onchange = e => { st.conta = e.target.value; anuncios(); };
 document.getElementById("busca").oninput = e => { st.busca = e.target.value; anuncios(); };
 painelMetricas();
 tudo();
