@@ -1,0 +1,10 @@
+{
+  "_leia": "Anúncios que foram reprovados e tiveram o vídeo trocado por uma imagem neutra (white). Continuam contando como REPROVADOS no painel. Além desta lista, o coletor reconhece sozinho qualquer anúncio cuja imagem tenha um dos nomes em 'imagens'.",
+  "imagens": ["CHA-BRANCO"],
+  "anuncios": [
+    "ALINE-R1-C2-HK4-04", "ALINE-R1-C2-HK5-05", "ALINE-R1-C2-HK6-06", "ALINE-R1-C3-HK9-09",
+    "ALINE-R1-C4-HK11-11", "ALINE-R1-C4-HK12-12", "ALINE-R1-C5-HK14-14", "ALINE-R1-C6-HK16-16",
+    "ALINE-R1-C6-HK17-17", "ALINE-R1-C6-HK18-18", "ALINE-R1-C9-HK26-26", "ALINE-R1-C10-HK28-28",
+    "ALINE-R1-C10-HK29-29"
+  ]
+}

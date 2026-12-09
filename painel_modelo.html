@@ -255,8 +255,12 @@ function alertas() {
   }
   for (const h of D.status_historico.filter(h => !st.conta || h.conta_id === st.conta)) al.push(["warn", `<b>${esc(h.conta)}</b>: mudou de ${esc(h.de)} para ${esc(h.para)} em ${fmtD(h.data)}`]);
   const nomeConta = st.conta ? (D.contas.find(c => c.id === st.conta) || {}).nome : null;
-  const nRep = D.reprovados.filter(r => r.status === "DISAPPROVED" && (!nomeConta || r.conta === nomeConta)).length;
-  if (nRep) al.push(["bad", `<a href="#" onclick="document.querySelector('#tabs [data-s=ads]').click();document.querySelector('#f-st [data-f=bad]').click();document.getElementById('tabs').scrollIntoView();return false">${nRep} anúncio(s) reprovado(s) — ver lista</a>`]);
+  const adsC = (D.anuncios || []).filter(a => !nomeConta || a.conta === nomeConta);
+  const nRep = adsC.filter(a => situacao(a)[2] === "bad").length;
+  const vaiAds = "document.querySelector('#tabs [data-s=ads]').click();document.querySelector('#f-st [data-f=bad]').click();document.getElementById('tabs').scrollIntoView();return false";
+  if (nRep) al.push(["bad", `<a href="#" onclick="${vaiAds}">${nRep} anúncio(s) reprovado(s), contando os que viraram white — ver lista</a>`]);
+  const whiteAtivo = adsC.filter(a => a.white && a.status === "ACTIVE" && a.conjunto_status === "ACTIVE");
+  if (whiteAtivo.length) al.push(["bad", `${whiteAtivo.length} anúncio(s) WHITE aprovado(s) com o conjunto ainda ATIVO (vai gastar com a imagem neutra): ${whiteAtivo.map(a => esc(a.anuncio)).join(", ")}`]);
   if (D.erros.length) al.push(["warn", `${D.erros.length} erro(s) na coleta (aba Erros da coleta)`]);
   al.sort((a, b) => (a[0] === "bad" ? 0 : 1) - (b[0] === "bad" ? 0 : 1));
   const li = ([k, t]) => `<li><span class="pill p-${k}">${k === "bad" ? "urgente" : "atenção"}</span> ${t}</li>`;
@@ -328,6 +332,13 @@ function contas(ls) {
 const AGORA = new Date(D.gerado_em);
 function situacao(a) {
   const st = a.status, ini = a.inicio ? new Date(a.inicio.replace(/([+-]\d\d)(\d\d)$/, "$1:$2")) : null;
+  if (a.white) {  // reprovado que virou white: continua contando como reprovado
+    if (st === "DISAPPROVED" || st === "WITH_ISSUES") return ["bad", "Reprovado (vai virar white)", "bad"];
+    if (st === "PENDING_REVIEW" || st === "IN_PROCESS") return ["bad", "Reprovado → white em análise", "bad"];
+    if (/PAUSED/.test(st) || a.conjunto_status === "PAUSED") return ["bad", "Reprovado → white aprovado + pausado", "bad"];
+    if (st === "ACTIVE") return ["bad", "Reprovado → white aprovado · CONJUNTO ATIVO", "bad"];
+    return ["bad", "Reprovado → white", "bad"];
+  }
   if (st === "DISAPPROVED") return ["bad", "Reprovado", "bad"];
   if (st === "WITH_ISSUES") return ["bad", "Com problema", "bad"];
   if (st === "PENDING_REVIEW" || st === "IN_PROCESS") return ["warn", "Em análise", "rev"];
@@ -353,7 +364,7 @@ function anuncios() {
   const ls = todos.filter(a => !filtroSt || situacao(a)[2] === filtroSt);
   const din = (v, m) => v == null ? "–" : fmt$(brl(v, m)) + (m === "USD" ? `<br><span class="mut">US$ ${v.toFixed(2)}</span>` : "");
   tabela("t-ads", [
-    {t: "Anúncio", l: 1, v: a => a.anuncio, f: a => `<div class="nome" title="${esc(a.anuncio)}">${esc(a.anuncio)}</div><span class="mut">${esc(a.campanha)} › ${esc(a.conjunto)}</span>`, tot: x => `${x.length} anúncios`},
+    {t: "Anúncio", l: 1, v: a => a.anuncio, f: a => `<div class="nome" title="${esc(a.anuncio)}">${a.white ? '<span class="pill p-warn" title="Vídeo trocado por imagem neutra (white)">WHITE</span> ' : ""}${esc(a.anuncio)}</div><span class="mut">${esc(a.campanha)} › ${esc(a.conjunto)}</span>`, tot: x => `${x.length} anúncios`},
     {t: "Status", l: 1, v: a => situacao(a)[1], f: a => { const [k, t] = situacao(a); return `<span class="pill p-${k}">${t}</span>`; }},
     {t: "Começa a gastar", l: 1, v: a => a.inicio, f: a => a.inicio ? `${fmtD(dataIni(a.inicio).toISOString())}<br><span class="mut">${falta(a.inicio)}</span>` : "–"},
     {t: "Orçamento/dia", v: a => a.orcamento_dia == null ? -1 : brl(a.orcamento_dia, a.moeda), f: a => a.orcamento_dia != null ? din(a.orcamento_dia, a.moeda) : a.orcamento_total != null ? din(a.orcamento_total, a.moeda) + '<br><span class="mut">total</span>' : "–",

@@ -60,6 +60,18 @@ LEAD = ("offsite_conversion.fb_pixel_lead", "lead", "onsite_conversion.lead_grou
 VIDEO3S = ("video_view",)
 
 
+def ler_white():
+    try:
+        with open(os.path.join(PASTA, "white.json"), encoding="utf-8") as f:
+            w = json.load(f)
+        return {"anuncios": set(w.get("anuncios", [])), "imagens": list(w.get("imagens", []))}
+    except (OSError, ValueError):
+        return {"anuncios": set(), "imagens": []}
+
+
+WHITE = ler_white()
+
+
 # ---------------------------------------------------------------- utilidades
 def ler_env():
     cfg = {}
@@ -254,7 +266,7 @@ def coletar(cfg):
                        % (c["id"], inicio)) for c in contas])
     # todos os anúncios (status, revisão, orçamento e horário de início)
     todos_ads = meta.lote([(c["id"], "%s/ads?fields=name,effective_status,configured_status,ad_review_feedback,"
-                            "created_time,updated_time,campaign{name,effective_status,start_time,stop_time,"
+                            "created_time,updated_time,creative{object_story_spec{link_data{image_hash}}},campaign{name,effective_status,start_time,stop_time,"
                             "daily_budget,lifetime_budget,bid_strategy},adset{name,effective_status,start_time,"
                             "end_time,daily_budget,lifetime_budget,bid_amount,optimization_goal}&limit=500"
                             % c["id"]) for c in contas])
@@ -325,6 +337,20 @@ def coletar(cfg):
         if isinstance(r, dict):
             erros.append({"conta": c.get("name"), "onde": "anúncios", "erro": r["erro"]})
             r = []
+        # imagem usada em cada anúncio (para reconhecer o "white")
+        hash_ad = {}
+        for ad in r or []:
+            h = ((((ad.get("creative") or {}).get("object_story_spec") or {}).get("link_data") or {}).get("image_hash"))
+            if h and (ad.get("created_time") or "")[:10] >= inicio:
+                hash_ad[ad.get("id")] = h
+        nome_img = {}
+        if hash_ad:
+            try:
+                for im in meta.get("%s/adimages" % cid, hashes=json.dumps(sorted(set(hash_ad.values()))),
+                                   fields="hash,name").get("data", []):
+                    nome_img[im.get("hash")] = im.get("name", "")
+            except Exception as e:  # noqa: BLE001
+                erros.append({"conta": c.get("name"), "onde": "imagens dos anúncios", "erro": str(e)})
         for ad in r or []:
             if (ad.get("created_time") or "")[:10] < inicio:
                 continue  # anúncio antigo (de antes do início do painel)
@@ -351,6 +377,10 @@ def coletar(cfg):
                 "motivo": " | ".join(motivos), "criado": ad.get("created_time", ""),
                 "atualizado": ad.get("updated_time", ""),
             }
+            img = nome_img.get(hash_ad.get(ad.get("id")), "")
+            item["imagem"] = img
+            item["white"] = item["anuncio"] in WHITE["anuncios"] or any(
+                w.lower() in img.lower() for w in WHITE["imagens"])
             anuncios.append(item)
             if item["status"] in ("DISAPPROVED", "WITH_ISSUES", "PENDING_REVIEW"):
                 reprovados.append(item)
