@@ -1,0 +1,373 @@
+#!/usr/bin/env python3
+"""Coletor do Painel de Tráfego (Meta Ads). Só leitura.
+
+Puxa da API do Meta, só a partir de DATA_INICIO:
+- contas: status, cartão, saldo a pagar, limite, cobranças e mudanças de status;
+- métricas por dia e por anúncio (gasto, cliques, CPC, CPM, IC, compras, vídeo para hook rate...);
+- anúncios reprovados.
+Gera data.json e painel.html (sem senha) na mesma pasta. O publicar.js cria a versão com senha.
+
+Uso:  python3 coletor.py            (lê o .env ou as variáveis de ambiente)
+      python3 coletor.py --exemplo  (dados fictícios, sem API)
+"""
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta, timezone
+
+PASTA = os.path.dirname(os.path.abspath(__file__))
+API = "https://graph.facebook.com/v25.0"
+TZ_SP = timezone(timedelta(hours=-3))
+
+STATUS = {
+    1: "Ativa", 2: "Desativada", 3: "Saldo devedor", 7: "Em análise de risco",
+    8: "Pagamento pendente", 9: "Período de carência", 100: "Encerrando",
+    101: "Encerrada", 201: "Ativa", 202: "Encerrada",
+}
+MOTIVO = {
+    0: "", 1: "Integridade de anúncios", 2: "Revisão de IP", 3: "Risco de pagamento",
+    4: "Conta cinza desativada", 5: "Revisão de anúncios (AFC)", 6: "Integridade do negócio",
+    7: "Encerrada permanentemente", 8: "Conta de revendedor não usada",
+    9: "Conta não usada", 10: "Integridade da conta", 11: "Política de negócio",
+}
+
+ACC_FIELDS = ",".join([
+    "id", "account_id", "name", "account_status", "disable_reason", "currency",
+    "amount_spent", "balance", "spend_cap", "is_prepay_account",
+    "funding_source_details", "business{id,name}", "timezone_name",
+])
+AD_FIELDS = ",".join([
+    "campaign_id", "campaign_name", "adset_id", "adset_name", "ad_id", "ad_name",
+    "spend", "impressions", "reach", "clicks", "inline_link_clicks", "outbound_clicks",
+    "actions", "action_values", "video_thruplay_watched_actions",
+    "video_p25_watched_actions", "video_p50_watched_actions",
+    "video_p75_watched_actions", "video_p100_watched_actions",
+])
+CHAVES_ENV = ("META_TOKEN", "USD_BRL", "CONTAS", "ALERTA_GASTO_SEM_VENDA", "DATA_INICIO")
+
+# Eventos de dinheiro que entrou no Meta (cobrança no cartão ou crédito pré-pago/Pix)
+PAGAMENTO = ("ad_account_billing_charge", "funding_event_successful")
+TIPOS_GUARDADOS = ("billing", "funding", "ad_account_update_status")
+
+COMPRA = ("offsite_conversion.fb_pixel_purchase", "purchase", "omni_purchase")
+IC = ("offsite_conversion.fb_pixel_initiate_checkout", "initiate_checkout", "omni_initiated_checkout")
+LPV = ("landing_page_view", "omni_landing_page_view")
+LEAD = ("offsite_conversion.fb_pixel_lead", "lead", "onsite_conversion.lead_grouped")
+VIDEO3S = ("video_view",)
+
+
+# ---------------------------------------------------------------- utilidades
+def ler_env():
+    cfg = {}
+    caminho = os.path.join(PASTA, ".env")
+    if os.path.exists(caminho):
+        with open(caminho, encoding="utf-8") as f:
+            for linha in f:
+                linha = linha.strip()
+                if linha and not linha.startswith("#") and "=" in linha:
+                    k, v = linha.split("=", 1)
+                    cfg[k.strip()] = v.strip().strip('"').strip("'")
+    for k in CHAVES_ENV:
+        if os.environ.get(k):
+            cfg[k] = os.environ[k]
+    return cfg
+
+
+def http(url, data=None, tentativas=4):
+    for i in range(tentativas):
+        try:
+            req = urllib.request.Request(url, data=data)
+            with urllib.request.urlopen(req, timeout=90) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            corpo = e.read().decode("utf-8", "replace")
+            try:
+                err = json.loads(corpo).get("error", {})
+            except ValueError:
+                err = {"message": corpo[:300]}
+            codigo = err.get("code")
+            if codigo in (4, 17, 32, 613, 80000, 80004) and i < tentativas - 1:
+                time.sleep(30 * (i + 1))  # limite de chamadas: espera e tenta de novo
+                continue
+            raise RuntimeError("Erro da API %s: %s" % (codigo, err.get("message", "")))
+        except urllib.error.URLError:
+            if i < tentativas - 1:
+                time.sleep(5 * (i + 1))
+                continue
+            raise
+    return {}
+
+
+class Meta:
+    def __init__(self, token):
+        self.token = token
+        self.chamadas = 0
+
+    def get(self, caminho, **params):
+        params["access_token"] = self.token
+        self.chamadas += 1
+        return http("%s/%s?%s" % (API, caminho, urllib.parse.urlencode(params)))
+
+    def todas_paginas(self, caminho, **params):
+        out, resp = [], self.get(caminho, **params)
+        while True:
+            out.extend(resp.get("data", []))
+            prox = resp.get("paging", {}).get("next")
+            if not prox:
+                return out
+            self.chamadas += 1
+            resp = http(prox)
+
+    def lote(self, pedidos):
+        """pedidos: [(chave, caminho_relativo)] -> {chave: lista de dados | {"erro": msg}}.
+        API em lote (até 50 por chamada), seguindo a paginação de cada resposta."""
+        res = {}
+        for i in range(0, len(pedidos), 50):
+            parte = pedidos[i:i + 50]
+            corpo = urllib.parse.urlencode({
+                "access_token": self.token, "include_headers": "false",
+                "batch": json.dumps([{"method": "GET", "relative_url": p[1]} for p in parte]),
+            }).encode()
+            self.chamadas += 1
+            for (chave, _), r in zip(parte, http(API + "/", data=corpo)):
+                if not r:
+                    res[chave] = {"erro": "sem resposta (tempo esgotado no lote)"}
+                    continue
+                try:
+                    body = json.loads(r.get("body") or "{}")
+                except ValueError:
+                    body = {}
+                if r.get("code") != 200:
+                    res[chave] = {"erro": body.get("error", {}).get("message", "erro %s" % r.get("code"))}
+                    continue
+                dados, prox = body.get("data", []), body.get("paging", {}).get("next")
+                while prox:
+                    self.chamadas += 1
+                    pag = http(prox)
+                    dados.extend(pag.get("data", []))
+                    prox = pag.get("paging", {}).get("next")
+                res[chave] = dados
+        return res
+
+
+def num(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def acao(lista, *tipos):
+    """Primeiro tipo de ação encontrado (evita somar pixel e omni em dobro)."""
+    if not lista:
+        return 0.0
+    d = {a.get("action_type"): num(a.get("value")) for a in lista}
+    for t in tipos:
+        if t in d:
+            return d[t]
+    return 0.0
+
+
+def soma_acoes(lista):
+    return sum(num(a.get("value")) for a in (lista or []))
+
+
+def metricas(l):
+    return {
+        "gasto": num(l.get("spend")),
+        "impressoes": num(l.get("impressions")),
+        "alcance": num(l.get("reach")),
+        "cliques": num(l.get("clicks")),
+        "cliques_link": num(l.get("inline_link_clicks")),
+        "cliques_saida": soma_acoes(l.get("outbound_clicks")),
+        "lpv": acao(l.get("actions"), *LPV),
+        "ic": acao(l.get("actions"), *IC),
+        "leads": acao(l.get("actions"), *LEAD),
+        "compras": acao(l.get("actions"), *COMPRA),
+        "receita": acao(l.get("action_values"), *COMPRA),
+        "video_3s": acao(l.get("actions"), *VIDEO3S),
+        "thruplay": soma_acoes(l.get("video_thruplay_watched_actions")),
+        "p25": soma_acoes(l.get("video_p25_watched_actions")),
+        "p50": soma_acoes(l.get("video_p50_watched_actions")),
+        "p75": soma_acoes(l.get("video_p75_watched_actions")),
+        "p100": soma_acoes(l.get("video_p100_watched_actions")),
+    }
+
+
+def cotacao(cfg):
+    try:
+        r = http("https://economia.awesomeapi.com.br/json/last/USD-BRL", tentativas=2)
+        return float(r["USDBRL"]["bid"]), "AwesomeAPI"
+    except Exception:  # noqa: BLE001 - qualquer falha cai no valor fixo
+        return float(cfg.get("USD_BRL", "5.40")), "valor fixo"
+
+
+# ---------------------------------------------------------------- coleta
+def coletar(cfg):
+    meta = Meta(cfg["META_TOKEN"])
+    agora = datetime.now(TZ_SP)
+    hoje = agora.strftime("%Y-%m-%d")
+    inicio = cfg.get("DATA_INICIO") or hoje
+    erros = []
+
+    contas = meta.todas_paginas("me/adaccounts", fields=ACC_FIELDS, limit=200)
+    filtro = [c.strip().replace("act_", "") for c in cfg.get("CONTAS", "").split(",") if c.strip()]
+    if filtro:
+        contas = [c for c in contas if c.get("account_id") in filtro]
+        faltando = set(filtro) - {c.get("account_id") for c in contas}
+        for f in sorted(faltando):
+            erros.append({"conta": f, "onde": "contas", "erro": "o token não enxerga esta conta"})
+
+    faixa = urllib.parse.quote(json.dumps({"since": inicio, "until": hoje}))
+    # métricas por anúncio e por dia, desde o início
+    por_ad = meta.lote([(c["id"], "%s/insights?level=ad&time_increment=1&time_range=%s&fields=%s&limit=500"
+                         % (c["id"], faixa, AD_FIELDS)) for c in contas])
+    # cobranças, cartão e status, desde o início
+    ativ = meta.lote([(c["id"], "%s/activities?fields=event_type,event_time,extra_data&since=%s&limit=500"
+                       % (c["id"], inicio)) for c in contas])
+    # anúncios reprovados ou com problema
+    filtro_rep = urllib.parse.quote(json.dumps([{
+        "field": "effective_status", "operator": "IN",
+        "value": ["DISAPPROVED", "WITH_ISSUES", "PENDING_REVIEW"]}]))
+    rep = meta.lote([(c["id"], "%s/ads?fields=name,effective_status,ad_review_feedback,"
+                      "campaign{name},adset{name},updated_time&filtering=%s&limit=200"
+                      % (c["id"], filtro_rep)) for c in contas])
+
+    saida_contas, linhas, cobrancas, status_hist, reprovados = [], [], [], [], []
+    for c in contas:
+        cid, moeda = c["id"], c.get("currency", "BRL")
+        fonte = c.get("funding_source_details") or {}
+
+        dados = por_ad.get(cid)
+        if isinstance(dados, dict):
+            erros.append({"conta": c.get("name"), "onde": "métricas", "erro": dados["erro"]})
+            dados = []
+        for l in dados or []:
+            linhas.append({
+                "data": l.get("date_start"), "conta_id": c.get("account_id"), "conta": c.get("name"),
+                "moeda": moeda,
+                "campanha": l.get("campaign_name"), "campanha_id": l.get("campaign_id"),
+                "conjunto": l.get("adset_name"), "conjunto_id": l.get("adset_id"),
+                "anuncio": l.get("ad_name"), "anuncio_id": l.get("ad_id"),
+                **metricas(l),
+            })
+
+        pagos, ultima, falhas, estornos = 0.0, None, 0, 0.0
+        evs = ativ.get(cid)
+        if isinstance(evs, dict):
+            erros.append({"conta": c.get("name"), "onde": "cobranças", "erro": evs["erro"]})
+            evs = []
+        for ev in evs or []:
+            tipo = ev.get("event_type", "")
+            if not any(t in tipo for t in TIPOS_GUARDADOS):
+                continue
+            try:
+                extra = json.loads(ev.get("extra_data") or "{}")
+            except ValueError:
+                extra = {}
+            if tipo == "ad_account_update_status":
+                status_hist.append({
+                    "conta": c.get("name"), "conta_id": c.get("account_id"), "data": ev.get("event_time"),
+                    "de": STATUS.get(int(num(extra.get("old_value"))), extra.get("old_value")),
+                    "para": STATUS.get(int(num(extra.get("new_value"))), extra.get("new_value")),
+                })
+                continue
+            # cobrança: new_value; crédito pré-pago: amount; ambos em centavos. Cartão add/remove: sem valor.
+            bruto = extra.get("new_value", extra.get("amount"))
+            valor = num(bruto) / 100.0 if bruto is not None else None
+            cobrancas.append({
+                "conta": c.get("name"), "conta_id": c.get("account_id"), "moeda": extra.get("currency", moeda),
+                "data": ev.get("event_time"), "tipo": tipo, "valor": valor,
+                "cartao": fonte.get("display_string", ""),
+            })
+            if tipo in PAGAMENTO and valor:
+                pagos += valor
+                if not ultima or ev.get("event_time", "") > ultima["data"]:
+                    ultima = {"data": ev.get("event_time"), "valor": valor}
+            elif "chargeback" in tipo or "refund" in tipo:
+                estornos += valor or 0.0
+            elif "fail" in tipo or "decline" in tipo:
+                falhas += 1
+
+        r = rep.get(cid)
+        if isinstance(r, dict):
+            erros.append({"conta": c.get("name"), "onde": "reprovados", "erro": r["erro"]})
+            r = []
+        for ad in r or []:
+            motivos = []
+            for grupo in (ad.get("ad_review_feedback") or {}).values():
+                if isinstance(grupo, dict):
+                    motivos.extend("%s: %s" % (k, v) for k, v in grupo.items())
+            reprovados.append({
+                "conta": c.get("name"), "status": ad.get("effective_status"), "anuncio": ad.get("name"),
+                "campanha": (ad.get("campaign") or {}).get("name", ""),
+                "conjunto": (ad.get("adset") or {}).get("name", ""),
+                "motivo": " | ".join(motivos), "atualizado": ad.get("updated_time", ""),
+            })
+
+        st = int(num(c.get("account_status")))
+        saida_contas.append({
+            "id": c.get("account_id"), "nome": c.get("name"),
+            "bm": (c.get("business") or {}).get("name", ""),
+            "status_cod": st, "status": STATUS.get(st, str(st)),
+            "motivo": MOTIVO.get(int(num(c.get("disable_reason"))), ""),
+            "moeda": moeda, "cartao": fonte.get("display_string", ""),
+            "prepaga": bool(c.get("is_prepay_account")),
+            "gasto_total": num(c.get("amount_spent")) / 100.0,
+            "a_pagar": num(c.get("balance")) / 100.0,
+            "limite": num(c.get("spend_cap")) / 100.0,
+            "pago_periodo": pagos, "ultima_cobranca": ultima,
+            "cobrancas_falhas": falhas, "estornos": estornos,
+        })
+
+    usd, fonte_cot = cotacao(cfg)
+    return {
+        "gerado_em": agora.isoformat(timespec="seconds"), "inicio": inicio, "hoje": hoje,
+        "cotacao_usd_brl": usd, "cotacao_fonte": fonte_cot,
+        "alerta_gasto_sem_venda": float(cfg.get("ALERTA_GASTO_SEM_VENDA", "300")),
+        "contas": saida_contas, "linhas": linhas, "cobrancas": cobrancas,
+        "status_historico": status_hist, "reprovados": reprovados, "erros": erros,
+        "chamadas_api": meta.chamadas,
+    }
+
+
+# ---------------------------------------------------------------- saída
+def gerar_html(dados, destino=None):
+    with open(os.path.join(PASTA, "painel_modelo.html"), encoding="utf-8") as f:
+        modelo = f.read()
+    js = json.dumps(dados, ensure_ascii=False).replace("</", "<\\/")
+    destino = destino or PASTA
+    os.makedirs(destino, exist_ok=True)
+    with open(os.path.join(destino, "painel.html"), "w", encoding="utf-8") as f:
+        f.write(modelo.replace("/*__DADOS__*/null", js))
+    with open(os.path.join(destino, "data.json"), "w", encoding="utf-8") as f:
+        json.dump(dados, f, ensure_ascii=False, indent=1)
+
+
+def main():
+    destino = None
+    if "--saida" in sys.argv:
+        destino = sys.argv[sys.argv.index("--saida") + 1]
+    if "--exemplo" in sys.argv:
+        from exemplo import dados_exemplo
+        dados = dados_exemplo()
+    else:
+        cfg = ler_env()
+        if not cfg.get("META_TOKEN"):
+            sys.exit("Falta o META_TOKEN (no .env ou como variável de ambiente).")
+        dados = coletar(cfg)
+    gerar_html(dados, destino)
+    print("Painel gerado (%d contas, %d linhas, %d chamadas à API, %d erros, desde %s)" % (
+        len(dados["contas"]), len(dados["linhas"]), dados.get("chamadas_api", 0),
+        len(dados["erros"]), dados["inicio"]))
+    if dados["erros"]:
+        for e in dados["erros"]:
+            print("  erro:", e["conta"], "-", e["onde"], "-", e["erro"])
+
+
+if __name__ == "__main__":
+    main()

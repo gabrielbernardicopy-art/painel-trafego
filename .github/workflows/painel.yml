@@ -1,0 +1,43 @@
+name: Atualizar painel
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"   # a cada 30 min (o GitHub pode atrasar alguns minutos)
+  workflow_dispatch: {}       # botão "Run workflow" para atualizar na hora
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: painel
+  cancel-in-progress: false
+
+jobs:
+  atualizar:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Coletar dados do Meta (só leitura)
+        env:
+          META_TOKEN: ${{ secrets.META_TOKEN }}
+          CONTAS: ${{ vars.CONTAS }}
+          DATA_INICIO: ${{ vars.DATA_INICIO }}
+          ALERTA_GASTO_SEM_VENDA: ${{ vars.ALERTA_GASTO_SEM_VENDA }}
+        run: python3 coletor.py --saida dist
+      - name: Trancar com senha
+        env:
+          PAINEL_SENHA: ${{ secrets.PAINEL_SENHA }}
+        run: |
+          node publicar.js dist/painel.html site/index.html
+          touch site/.nojekyll
+          printf 'User-agent: *\nDisallow: /\n' > site/robots.txt
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4

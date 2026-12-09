@@ -1,0 +1,10 @@
+.env
+data.json
+painel.html
+index.html
+coletor.log
+cache_atividades.json
+dist/
+site/
+__pycache__/
+.DS_Store

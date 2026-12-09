@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Painel de Tráfego</title>
+<style>
+  :root{--bg:#f6f7f9;--card:#fff;--tx:#16181d;--mut:#6b7280;--ln:#e5e7eb;--ok:#15803d;--okb:#dcfce7;--bad:#b91c1c;--badb:#fee2e2;--warn:#a16207;--warnb:#fef3c7;--acc:#1d4ed8;--accb:#dbe4ff}
+  @media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#171a21;--tx:#e8eaee;--mut:#9aa1ad;--ln:#2a2f3a;--ok:#4ade80;--okb:#12301d;--bad:#f87171;--badb:#3a1717;--warn:#facc15;--warnb:#3a3112;--acc:#7aa2ff;--accb:#1c2747}}
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--tx)}
+  header{padding:16px 16px 4px;display:flex;flex-wrap:wrap;gap:4px 20px;align-items:baseline}
+  h1{font-size:19px;margin:0}
+  .mut{color:var(--mut);font-size:12px}
+  main{padding:0 16px 40px;max-width:1600px}
+  .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+  .seg{display:inline-flex;border:1px solid var(--ln);border-radius:8px;overflow:hidden;background:var(--card)}
+  .seg button{border:0;background:none;padding:6px 11px;font:inherit;color:var(--mut);cursor:pointer}
+  .seg button.on{background:var(--accb);color:var(--acc);font-weight:600}
+  input,select,button.b{font:inherit;padding:5px 8px;border:1px solid var(--ln);border-radius:6px;background:var(--card);color:var(--tx)}
+  button.b{cursor:pointer}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:8px 0 12px}
+  .card{background:var(--card);border:1px solid var(--ln);border-radius:10px;padding:9px 11px}
+  .card b{display:block;font-size:19px;font-variant-numeric:tabular-nums}
+  .card span{color:var(--mut);font-size:12px}
+  .alertas{background:var(--card);border:1px solid var(--ln);border-radius:10px;padding:8px 12px;margin-bottom:12px}
+  .alertas ul{margin:6px 0;padding-left:18px}.alertas li{margin:3px 0}
+  .tabs{display:flex;gap:2px;border-bottom:1px solid var(--ln);margin:8px 0 10px;overflow-x:auto}
+  .tabs button{border:0;background:none;padding:8px 12px;cursor:pointer;color:var(--mut);font:inherit;border-bottom:2px solid transparent;white-space:nowrap}
+  .tabs button.on{color:var(--tx);border-color:var(--acc);font-weight:600}
+  .wrap{overflow:auto;background:var(--card);border:1px solid var(--ln);border-radius:10px;max-height:72vh}
+  table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+  th,td{padding:6px 9px;border-bottom:1px solid var(--ln);text-align:right;white-space:nowrap}
+  th{position:sticky;top:0;background:var(--card);cursor:pointer;font-size:12px;color:var(--mut);user-select:none;z-index:1}
+  td.l,th.l{text-align:left}
+  tbody tr:hover td{background:color-mix(in srgb,var(--acc) 6%,transparent)}
+  tfoot td{font-weight:600;position:sticky;bottom:0;background:var(--card)}
+  .pill{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px}
+  .p-ok{background:var(--okb);color:var(--ok)}.p-bad{background:var(--badb);color:var(--bad)}.p-warn{background:var(--warnb);color:var(--warn)}
+  .neg{color:var(--bad)}.pos{color:var(--ok)}
+  .nome{max-width:360px;overflow:hidden;text-overflow:ellipsis}
+  .sec{display:none}.sec.on{display:block}
+  #metricas{display:none;background:var(--card);border:1px solid var(--ln);border-radius:10px;padding:10px 12px;margin-bottom:10px}
+  #metricas.on{display:block}
+  #metricas .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:4px 12px}
+  #metricas label{display:flex;gap:6px;align-items:center;font-size:13px}
+  #metricas small{color:var(--mut)}
+  .ajuda{font-size:12px;color:var(--mut);margin:8px 2px}
+  @media (max-width:600px){.nome{max-width:180px}h1{font-size:17px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Painel de Tráfego · Meta Ads</h1>
+  <span class="mut" id="meta"></span>
+</header>
+<main>
+  <div class="bar">
+    <div class="seg" id="per">
+      <button data-p="hoje">Hoje</button><button data-p="ontem">Ontem</button><button data-p="tudo" class="on">Desde o início</button><button data-p="custom">Escolher datas</button>
+    </div>
+    <span id="custom" style="display:none"><input type="date" id="de"> até <input type="date" id="ate"></span>
+    <select id="f-conta"><option value="">Todas as contas</option></select>
+    <span class="mut" id="per-txt"></span>
+  </div>
+
+  <div class="cards" id="cards"></div>
+  <div class="alertas" id="alertas"></div>
+
+  <div class="tabs" id="tabs">
+    <button data-s="desemp" class="on">Desempenho</button>
+    <button data-s="contas">Contas e cobrança</button>
+    <button data-s="cobr">Cobranças</button>
+    <button data-s="rep">Reprovados</button>
+    <button data-s="hist">Status das contas</button>
+    <button data-s="err">Erros da coleta</button>
+  </div>
+
+  <section class="sec on" id="s-desemp">
+    <div class="bar">
+      <div class="seg" id="niv">
+        <button data-n="conta">Conta</button><button data-n="campanha" class="on">Campanha</button><button data-n="conjunto">Conjunto</button><button data-n="anuncio">Anúncio</button><button data-n="dia">Dia</button>
+      </div>
+      <input id="busca" placeholder="Filtrar por nome" size="24">
+      <button class="b" id="bt-met">Escolher métricas</button>
+    </div>
+    <div id="metricas"><div class="grid" id="met-grid"></div>
+      <p class="ajuda"><button class="b" id="met-pad">Voltar ao padrão</button> <button class="b" id="met-tudo">Marcar todas</button></p>
+    </div>
+    <div class="wrap"><table id="t-desemp"></table></div>
+    <p class="ajuda">Compras, receita e ROAS vêm do pixel (janela do Meta). Hook rate = visualizações de 3s ÷ impressões. Hold rate = ThruPlay ÷ visualizações de 3s. Clique numa coluna para ordenar.</p>
+  </section>
+  <section class="sec" id="s-contas"><div class="wrap"><table id="t-contas"></table></div>
+    <p class="ajuda">"A pagar" e "limite" são o valor atual da conta. "Pago ao Meta" soma cobranças no cartão e créditos (Pix) desde o início do painel.</p></section>
+  <section class="sec" id="s-cobr"><div class="wrap"><table id="t-cobr"></table></div></section>
+  <section class="sec" id="s-rep"><div class="wrap"><table id="t-rep"></table></div></section>
+  <section class="sec" id="s-hist"><div class="wrap"><table id="t-hist"></table></div></section>
+  <section class="sec" id="s-err"><div class="wrap"><table id="t-err"></table></div></section>
+</main>
+
+<script>
+const D = /*__DADOS__*/null;
+const FX = D.cotacao_usd_brl;
+const brl = (v, m) => (m === "USD" ? (v || 0) * FX : (v || 0));
+const fmt$ = v => v == null || !isFinite(v) ? "–" : "R$ " + v.toLocaleString("pt-BR", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const fmtN = v => v == null || !isFinite(v) ? "–" : Math.round(v).toLocaleString("pt-BR");
+const fmtP = v => v == null || !isFinite(v) ? "–" : (v * 100).toLocaleString("pt-BR", {minimumFractionDigits: 1, maximumFractionDigits: 1}) + "%";
+const fmtX = v => v == null || !isFinite(v) ? "–" : v.toLocaleString("pt-BR", {minimumFractionDigits: 2, maximumFractionDigits: 2}) + "x";
+const fmtD = s => s ? new Date(s).toLocaleString("pt-BR", {timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"}) : "–";
+const fmtDia = s => s ? s.slice(8, 10) + "/" + s.slice(5, 7) : "–";
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const dv = (a, b) => b ? a / b : NaN;
+const guarda = {get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }};
+
+// ---------- métricas disponíveis
+const SOMA = ["gasto", "impressoes", "cliques", "cliques_link", "cliques_saida", "lpv", "ic", "leads", "compras", "receita", "video_3s", "thruplay", "p25", "p50", "p75", "p100"];
+const M = [
+  {k: "gasto", t: "Valor gasto", v: a => a.gasto, f: fmt$, g: "Custo"},
+  {k: "impressoes", t: "Impressões", v: a => a.impressoes, f: fmtN, g: "Custo"},
+  {k: "cpm", t: "CPM", v: a => dv(a.gasto, a.impressoes) * 1000, f: fmt$, g: "Custo"},
+  {k: "cliques", t: "Cliques (todos)", v: a => a.cliques, f: fmtN, g: "Cliques"},
+  {k: "ctr_todos", t: "CTR (todos)", v: a => dv(a.cliques, a.impressoes), f: fmtP, g: "Cliques"},
+  {k: "cpc_todos", t: "CPC (todos)", v: a => dv(a.gasto, a.cliques), f: fmt$, g: "Cliques"},
+  {k: "cliques_link", t: "Cliques no link", v: a => a.cliques_link, f: fmtN, g: "Cliques"},
+  {k: "ctr", t: "CTR (link)", v: a => dv(a.cliques_link, a.impressoes), f: fmtP, g: "Cliques"},
+  {k: "cpc", t: "CPC (link)", v: a => dv(a.gasto, a.cliques_link), f: fmt$, g: "Cliques"},
+  {k: "cliques_saida", t: "Cliques de saída", v: a => a.cliques_saida, f: fmtN, g: "Cliques"},
+  {k: "lpv", t: "Vis. da página", v: a => a.lpv, f: fmtN, g: "Página"},
+  {k: "connect", t: "Connect rate", v: a => dv(a.lpv, a.cliques_link), f: fmtP, g: "Página"},
+  {k: "custo_lpv", t: "Custo por vis. página", v: a => dv(a.gasto, a.lpv), f: fmt$, g: "Página"},
+  {k: "ic", t: "Initiate checkout (IC)", v: a => a.ic, f: fmtN, g: "Conversão"},
+  {k: "custo_ic", t: "Custo por IC", v: a => dv(a.gasto, a.ic), f: fmt$, g: "Conversão"},
+  {k: "tx_lpv_ic", t: "Vis. página → IC", v: a => dv(a.ic, a.lpv), f: fmtP, g: "Conversão"},
+  {k: "compras", t: "Conversões (compras)", v: a => a.compras, f: fmtN, g: "Conversão"},
+  {k: "cpa", t: "CPA (custo por compra)", v: a => dv(a.gasto, a.compras), f: fmt$, g: "Conversão"},
+  {k: "tx_ic_compra", t: "IC → compra", v: a => dv(a.compras, a.ic), f: fmtP, g: "Conversão"},
+  {k: "receita", t: "Receita (pixel)", v: a => a.receita, f: fmt$, g: "Conversão"},
+  {k: "roas", t: "ROAS", v: a => dv(a.receita, a.gasto), f: fmtX, g: "Conversão"},
+  {k: "leads", t: "Leads", v: a => a.leads, f: fmtN, g: "Conversão"},
+  {k: "custo_lead", t: "Custo por lead", v: a => dv(a.gasto, a.leads), f: fmt$, g: "Conversão"},
+  {k: "video_3s", t: "Visualizações de 3s", v: a => a.video_3s, f: fmtN, g: "Vídeo"},
+  {k: "hook", t: "Hook rate", v: a => dv(a.video_3s, a.impressoes), f: fmtP, g: "Vídeo"},
+  {k: "hold", t: "Hold rate (ThruPlay)", v: a => dv(a.thruplay, a.video_3s), f: fmtP, g: "Vídeo"},
+  {k: "thruplay", t: "ThruPlays", v: a => a.thruplay, f: fmtN, g: "Vídeo"},
+  {k: "r25", t: "Retenção 25%", v: a => dv(a.p25, a.video_3s), f: fmtP, g: "Vídeo"},
+  {k: "r50", t: "Retenção 50%", v: a => dv(a.p50, a.video_3s), f: fmtP, g: "Vídeo"},
+  {k: "r75", t: "Retenção 75%", v: a => dv(a.p75, a.video_3s), f: fmtP, g: "Vídeo"},
+  {k: "r100", t: "Retenção 100%", v: a => dv(a.p100, a.video_3s), f: fmtP, g: "Vídeo"},
+];
+const PADRAO = ["gasto", "cpm", "cliques_link", "ctr", "cpc", "lpv", "connect", "ic", "custo_ic", "compras", "cpa", "roas", "hook", "hold"];
+let escolhidas = guarda.get("painel_metricas", PADRAO).filter(k => M.some(m => m.k === k));
+if (!escolhidas.length) escolhidas = PADRAO.slice();
+
+// ---------- estado
+const ontem = (() => { const d = new Date(D.hoje + "T12:00:00"); d.setDate(d.getDate() - 1); return d.toISOString().slice(0, 10); })();
+let st = {per: "tudo", de: D.inicio, ate: D.hoje, conta: "", niv: guarda.get("painel_nivel", "campanha"), busca: ""};
+function faixa() {
+  if (st.per === "hoje") return [D.hoje, D.hoje];
+  if (st.per === "ontem") return [ontem, ontem];
+  if (st.per === "custom") return [st.de || D.inicio, st.ate || D.hoje];
+  return [D.inicio, D.hoje];
+}
+const linhasFiltradas = () => { const [a, b] = faixa(); return D.linhas.filter(r => r.data >= a && r.data <= b && (!st.conta || r.conta_id === st.conta)); };
+function agrega(ls) {
+  const g = {}; SOMA.forEach(k => g[k] = 0);
+  for (const r of ls) for (const k of SOMA) g[k] += (k === "gasto" || k === "receita") ? brl(r[k], r.moeda) : (r[k] || 0);
+  return g;
+}
+function agregaPorConta(ls) { const o = {}; for (const r of ls) (o[r.conta_id] ||= []).push(r); for (const k in o) o[k] = agrega(o[k]); return o; }
+
+document.getElementById("meta").textContent =
+  `Atualizado ${fmtD(D.gerado_em)} · dados desde ${fmtDia(D.inicio)}/${D.inicio.slice(0, 4)} · US$ 1 = R$ ${FX.toFixed(2)} · valores em R$`;
+const sel = document.getElementById("f-conta");
+D.contas.forEach(c => sel.insertAdjacentHTML("beforeend", `<option value="${esc(c.id)}">${esc(c.nome)}</option>`));
+for (const id of ["de", "ate"]) { const e = document.getElementById(id); e.min = D.inicio; e.max = D.hoje; }
+document.getElementById("de").value = D.inicio; document.getElementById("ate").value = D.hoje;
+
+// ---------- tabela genérica (ordenável)
+function tabela(id, cols, linhas, total, ordPadrao) {
+  const el = document.getElementById(id);
+  if (!el._ord && ordPadrao) el._ord = ordPadrao;
+  const desenha = () => {
+    const ord = el._ord;
+    let ls = linhas.slice();
+    if (ord && cols[ord.i]) {
+      const c = cols[ord.i];
+      ls.sort((a, b) => {
+        const x = c.v(a), y = c.v(b);
+        const r = (typeof x === "number" || typeof y === "number")
+          ? (isFinite(x) ? x : -Infinity) - (isFinite(y) ? y : -Infinity)
+          : String(x ?? "").localeCompare(String(y ?? ""), "pt-BR");
+        return ord.d * r;
+      });
+    }
+    el.innerHTML = `<thead><tr>${cols.map((c, i) => `<th class="${c.l ? "l" : ""}" data-i="${i}">${c.t}${ord && ord.i === i ? (ord.d > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}</tr></thead>
+      <tbody>${ls.map(r => `<tr>${cols.map(c => `<td class="${c.l ? "l" : ""}">${c.f ? c.f(r) : esc(c.v(r))}</td>`).join("")}</tr>`).join("") || `<tr><td class="l" colspan="${cols.length}">Nada neste período.</td></tr>`}</tbody>
+      ${total ? `<tfoot><tr>${cols.map(c => `<td class="${c.l ? "l" : ""}">${c.tot ? c.tot(ls) : ""}</td>`).join("")}</tr></tfoot>` : ""}`;
+    el.querySelectorAll("th").forEach(th => th.onclick = () => {
+      const i = +th.dataset.i;
+      el._ord = (el._ord && el._ord.i === i) ? {i, d: -el._ord.d} : {i, d: -1};
+      desenha();
+    });
+  };
+  desenha();
+}
+
+// ---------- topo: cartões e alertas
+function topo(ls) {
+  const a = agrega(ls);
+  const cards = [["Valor gasto", fmt$(a.gasto)], ["Conversões", fmtN(a.compras)], ["CPA", fmt$(dv(a.gasto, a.compras))], ["ROAS", fmtX(dv(a.receita, a.gasto))],
+    ["Initiate checkout", fmtN(a.ic)], ["Custo por IC", fmt$(dv(a.gasto, a.ic))], ["CPC (link)", fmt$(dv(a.gasto, a.cliques_link))],
+    ["CPM", fmt$(dv(a.gasto, a.impressoes) * 1000)], ["CTR (link)", fmtP(dv(a.cliques_link, a.impressoes))], ["Hook rate", fmtP(dv(a.video_3s, a.impressoes))]];
+  document.getElementById("cards").innerHTML = cards.map(([t, v]) => `<div class="card"><b>${v}</b><span>${t}</span></div>`).join("");
+  const [x, y] = faixa();
+  document.getElementById("per-txt").textContent = x === y ? fmtDia(x) : `${fmtDia(x)} a ${fmtDia(y)}`;
+}
+function alertas() {
+  const al = [];
+  const contas = D.contas.filter(c => !st.conta || c.id === st.conta);
+  const hoje = agregaPorConta(D.linhas.filter(r => r.data === D.hoje));
+  for (const c of contas) {
+    if (c.status_cod !== 1) al.push(["bad", `<b>${esc(c.nome)}</b>: ${esc(c.status)}${c.motivo ? " (" + esc(c.motivo) + ")" : ""}${c.a_pagar > 0 ? " · " + fmt$(brl(c.a_pagar, c.moeda)) + " em aberto" : ""}`]);
+    if (c.status_cod === 1 && c.limite > 0 && c.gasto_total / c.limite > 0.9) al.push(["warn", `<b>${esc(c.nome)}</b>: ${fmtP(c.gasto_total / c.limite)} do limite de gasto usado`]);
+    const h = hoje[c.id];
+    if (h && h.gasto >= D.alerta_gasto_sem_venda && !(h.compras > 0)) al.push(["warn", `<b>${esc(c.nome)}</b>: ${fmt$(h.gasto)} gastos hoje sem compra no pixel`]);
+  }
+  for (const r of D.cobrancas.filter(r => !st.conta || r.conta_id === st.conta)) {
+    if (/chargeback/.test(r.tipo)) al.push(["bad", `<b>${esc(r.conta)}</b>: estorno bancário de ${fmt$(brl(r.valor, r.moeda))} em ${fmtD(r.data)}`]);
+    else if (/fail|decline/.test(r.tipo)) al.push(["bad", `<b>${esc(r.conta)}</b>: cobrança recusada${r.cartao ? " no " + esc(r.cartao) : ""} em ${fmtD(r.data)}`]);
+    else if (/remove_funding/.test(r.tipo)) al.push(["warn", `<b>${esc(r.conta)}</b>: cartão removido em ${fmtD(r.data)}`]);
+  }
+  for (const h of D.status_historico.filter(h => !st.conta || h.conta_id === st.conta)) al.push(["warn", `<b>${esc(h.conta)}</b>: mudou de ${esc(h.de)} para ${esc(h.para)} em ${fmtD(h.data)}`]);
+  const nomeConta = st.conta ? (D.contas.find(c => c.id === st.conta) || {}).nome : null;
+  const nRep = D.reprovados.filter(r => r.status === "DISAPPROVED" && (!nomeConta || r.conta === nomeConta)).length;
+  if (nRep) al.push(["bad", `${nRep} anúncio(s) reprovado(s) (aba Reprovados)`]);
+  if (D.erros.length) al.push(["warn", `${D.erros.length} erro(s) na coleta (aba Erros da coleta)`]);
+  al.sort((a, b) => (a[0] === "bad" ? 0 : 1) - (b[0] === "bad" ? 0 : 1));
+  const li = ([k, t]) => `<li><span class="pill p-${k}">${k === "bad" ? "urgente" : "atenção"}</span> ${t}</li>`;
+  document.getElementById("alertas").innerHTML = al.length
+    ? `<b>Alertas (${al.length})</b><ul>${al.slice(0, 8).map(li).join("")}</ul>` + (al.length > 8 ? `<details><summary>ver os outros ${al.length - 8}</summary><ul>${al.slice(8).map(li).join("")}</ul></details>` : "")
+    : `<span class="pill p-ok">sem alertas</span>`;
+}
+
+// ---------- Desempenho
+const NIV = {
+  conta: {t: "Conta", k: r => r.conta_id, nome: g => g.conta, sub: () => ""},
+  campanha: {t: "Campanha", k: r => r.campanha_id, nome: g => g.campanha, sub: g => g.conta},
+  conjunto: {t: "Conjunto", k: r => r.conjunto_id, nome: g => g.conjunto, sub: g => g.campanha},
+  anuncio: {t: "Anúncio", k: r => r.anuncio_id, nome: g => g.anuncio, sub: g => `${g.campanha} › ${g.conjunto}`},
+  dia: {t: "Dia", k: r => r.data, nome: g => fmtDia(g.data), sub: () => ""},
+};
+function desemp(ls) {
+  const q = st.busca.toLowerCase();
+  const N = NIV[st.niv];
+  const grupos = new Map();
+  for (const r of ls) {
+    if (q && ![r.conta, r.campanha, r.conjunto, r.anuncio].join(" ").toLowerCase().includes(q)) continue;
+    const k = N.k(r);
+    if (!grupos.has(k)) grupos.set(k, {meta: r, rows: []});
+    grupos.get(k).rows.push(r);
+  }
+  const linhas = [...grupos.values()].map(g => ({...g.meta, ...agrega(g.rows), _rows: g.rows})).filter(g => g.gasto > 0 || g.impressoes > 0);
+  const ms = escolhidas.map(k => M.find(m => m.k === k));
+  const cols = [{t: N.t, l: 1, v: g => st.niv === "dia" ? g.data : N.nome(g),
+    f: g => `<div class="nome" title="${esc(N.nome(g))}">${esc(N.nome(g))}</div>${N.sub(g) ? `<span class="mut">${esc(N.sub(g))}</span>` : ""}`,
+    tot: ls2 => `Total (${ls2.length})`}]
+    .concat(ms.map(m => ({t: m.t, v: g => m.v(g), f: g => {
+      const v = m.v(g);
+      const cls = m.k === "roas" && isFinite(v) ? (v >= 1 ? "pos" : "neg") : "";
+      return cls ? `<span class="${cls}">${m.f(v)}</span>` : m.f(v);
+    }, tot: ls2 => m.f(m.v(agrega(ls2.flatMap(x => x._rows)))) })));
+  const td = document.getElementById("t-desemp");
+  if (td._nivel !== st.niv || td._ncols !== cols.length) {
+    td._ord = st.niv === "dia" ? {i: 0, d: -1} : {i: Math.max(1, cols.findIndex(c => c.t === "Valor gasto")), d: -1};
+    td._nivel = st.niv; td._ncols = cols.length;
+  }
+  tabela("t-desemp", cols, linhas, true);
+}
+
+// ---------- Contas e cobrança
+function contas(ls) {
+  const g = agregaPorConta(ls);
+  const lc = D.contas.filter(c => !st.conta || c.id === st.conta);
+  const pill = c => { const k = c.status_cod === 1 ? "ok" : [3, 7, 8, 9].includes(c.status_cod) ? "warn" : "bad"; return `<span class="pill p-${k}" title="${esc(c.motivo)}">${esc(c.status)}</span>`; };
+  const G = (c, k) => (g[c.id] || {})[k] || 0;
+  tabela("t-contas", [
+    {t: "Conta", l: 1, v: c => c.nome, f: c => `<div class="nome">${esc(c.nome)}</div><span class="mut">${esc(c.id)}${c.moeda === "USD" ? " · conta em US$" : ""}</span>`, tot: ls2 => `${ls2.length} contas`},
+    {t: "BM", l: 1, v: c => c.bm},
+    {t: "Status", l: 1, v: c => c.status, f: pill},
+    {t: "Cartão / pagamento", l: 1, v: c => c.cartao, f: c => esc(c.cartao || (c.prepaga ? "pré-paga" : "–"))},
+    {t: "Gasto no período", v: c => G(c, "gasto"), f: c => fmt$(G(c, "gasto")), tot: ls2 => fmt$(ls2.reduce((s, c) => s + G(c, "gasto"), 0))},
+    {t: "Conversões", v: c => G(c, "compras"), f: c => fmtN(G(c, "compras"))},
+    {t: "A pagar agora", v: c => brl(c.a_pagar, c.moeda), f: c => `<span class="${c.a_pagar > 0 && c.status_cod !== 1 ? "neg" : ""}">${fmt$(brl(c.a_pagar, c.moeda))}</span>`, tot: ls2 => fmt$(ls2.reduce((s, c) => s + brl(c.a_pagar, c.moeda), 0))},
+    {t: "Pago ao Meta", v: c => brl(c.pago_periodo, c.moeda), f: c => fmt$(brl(c.pago_periodo, c.moeda)), tot: ls2 => fmt$(ls2.reduce((s, c) => s + brl(c.pago_periodo, c.moeda), 0))},
+    {t: "Última cobrança", v: c => (c.ultima_cobranca || {}).data || "", f: c => c.ultima_cobranca ? `${fmtD(c.ultima_cobranca.data)}<br><span class="mut">${fmt$(brl(c.ultima_cobranca.valor, c.moeda))}</span>` : "–"},
+    {t: "Limite de gasto", v: c => c.limite ? c.gasto_total / c.limite : -1, f: c => c.limite ? `${fmt$(brl(c.limite, c.moeda))}<br><span class="${c.gasto_total / c.limite > .9 ? "neg" : "mut"}">${fmtP(c.gasto_total / c.limite)} usado</span>` : "sem limite"},
+  ], lc, true, {i: 4, d: -1});
+}
+
+// ---------- abas simples
+const PAGTO = ["ad_account_billing_charge", "funding_event_successful"];
+const TIPO = {ad_account_billing_charge: "Cobrança paga", ad_account_billing_charge_failed: "Cobrança recusada", ad_account_billing_decline: "Cartão recusado", ad_account_billing_refund: "Reembolso", ad_account_billing_chargeback: "Estorno bancário", funding_event_successful: "Crédito adicionado (Pix/pré-pago)", funding_event_initiated: "Crédito iniciado", add_funding_source: "Cartão adicionado", remove_funding_source: "Cartão removido"};
+function simples() {
+  const cb = D.cobrancas.filter(r => !st.conta || r.conta_id === st.conta).sort((a, b) => (b.data || "").localeCompare(a.data || ""));
+  tabela("t-cobr", [
+    {t: "Data", l: 1, v: r => r.data, f: r => fmtD(r.data)},
+    {t: "Conta", l: 1, v: r => r.conta},
+    {t: "Tipo", l: 1, v: r => r.tipo, f: r => { const k = /fail|decline|chargeback/.test(r.tipo) ? "bad" : /refund|remove|add_funding|initiated/.test(r.tipo) ? "warn" : "ok"; return `<span class="pill p-${k}">${esc(TIPO[r.tipo] || r.tipo)}</span>`; }},
+    {t: "Cartão", l: 1, v: r => r.cartao},
+    {t: "Valor", v: r => r.valor == null ? -1 : brl(r.valor, r.moeda), f: r => r.valor == null ? "–" : fmt$(brl(r.valor, r.moeda)) + (r.moeda === "USD" ? `<br><span class="mut">US$ ${r.valor.toFixed(2)}</span>` : ""), tot: ls => fmt$(ls.filter(r => PAGTO.includes(r.tipo)).reduce((s, r) => s + brl(r.valor, r.moeda), 0)) + " pagos"},
+  ], cb, true);
+  const nomeConta = st.conta ? (D.contas.find(c => c.id === st.conta) || {}).nome : null;
+  tabela("t-rep", [{t: "Conta", l: 1, v: r => r.conta}, {t: "Status", l: 1, v: r => r.status}, {t: "Anúncio", l: 1, v: r => r.anuncio},
+    {t: "Campanha › Conjunto", l: 1, v: r => `${r.campanha} › ${r.conjunto}`}, {t: "Motivo", l: 1, v: r => r.motivo}, {t: "Atualizado", l: 1, v: r => r.atualizado, f: r => fmtD(r.atualizado)}],
+    D.reprovados.filter(r => !nomeConta || r.conta === nomeConta));
+  tabela("t-hist", [{t: "Data", l: 1, v: r => r.data, f: r => fmtD(r.data)}, {t: "Conta", l: 1, v: r => r.conta}, {t: "De", l: 1, v: r => r.de}, {t: "Para", l: 1, v: r => r.para}],
+    D.status_historico.filter(h => !st.conta || h.conta_id === st.conta));
+  tabela("t-err", [{t: "Conta", l: 1, v: r => r.conta}, {t: "Onde", l: 1, v: r => r.onde}, {t: "Erro", l: 1, v: r => r.erro}], D.erros);
+}
+
+// ---------- escolher métricas
+function painelMetricas() {
+  const grupos = [...new Set(M.map(m => m.g))];
+  document.getElementById("met-grid").innerHTML = grupos.map(g => `<div><small>${g}</small>${M.filter(m => m.g === g).map(m =>
+    `<label><input type="checkbox" value="${m.k}" ${escolhidas.includes(m.k) ? "checked" : ""}> ${m.t}</label>`).join("")}</div>`).join("");
+  document.querySelectorAll("#met-grid input").forEach(i => i.onchange = () => {
+    escolhidas = M.map(m => m.k).filter(k => document.querySelector(`#met-grid input[value="${k}"]`).checked);
+    guarda.set("painel_metricas", escolhidas); tudo();
+  });
+}
+document.getElementById("bt-met").onclick = () => document.getElementById("metricas").classList.toggle("on");
+document.getElementById("met-pad").onclick = () => { escolhidas = PADRAO.slice(); guarda.set("painel_metricas", escolhidas); painelMetricas(); tudo(); };
+document.getElementById("met-tudo").onclick = () => { escolhidas = M.map(m => m.k); guarda.set("painel_metricas", escolhidas); painelMetricas(); tudo(); };
+
+// ---------- controles
+function tudo() { const ls = linhasFiltradas(); topo(ls); alertas(); desemp(ls); contas(ls); simples(); }
+const seg = (id, attr, fn) => document.getElementById(id).addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  document.querySelectorAll(`#${id} button`).forEach(x => x.classList.toggle("on", x === b)); fn(b.dataset[attr]);
+});
+seg("per", "p", p => { st.per = p; document.getElementById("custom").style.display = p === "custom" ? "" : "none"; tudo(); });
+seg("niv", "n", n => { st.niv = n; guarda.set("painel_nivel", n); tudo(); });
+document.querySelectorAll("#niv button").forEach(b => b.classList.toggle("on", b.dataset.n === st.niv));
+document.getElementById("de").oninput = e => { st.de = e.target.value; tudo(); };
+document.getElementById("ate").oninput = e => { st.ate = e.target.value; tudo(); };
+sel.oninput = e => { st.conta = e.target.value; tudo(); };
+document.getElementById("busca").oninput = e => { st.busca = e.target.value; desemp(linhasFiltradas()); };
+document.getElementById("tabs").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll(".sec").forEach(s => s.classList.toggle("on", s.id === "s-" + b.dataset.s));
+});
+painelMetricas();
+tudo();
+</script>
+</body>
+</html>
