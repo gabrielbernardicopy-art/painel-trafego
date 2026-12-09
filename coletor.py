@@ -257,7 +257,7 @@ def coletar(cfg):
         "field": "effective_status", "operator": "IN",
         "value": ["DISAPPROVED", "WITH_ISSUES", "PENDING_REVIEW"]}]))
     rep = meta.lote([(c["id"], "%s/ads?fields=name,effective_status,ad_review_feedback,"
-                      "campaign{name},adset{name},updated_time&filtering=%s&limit=200"
+                      "campaign{name},adset{name},updated_time,created_time&filtering=%s&limit=200"
                       % (c["id"], filtro_rep)) for c in contas])
 
     saida_contas, linhas, cobrancas, status_hist, reprovados = [], [], [], [], []
@@ -326,6 +326,8 @@ def coletar(cfg):
             erros.append({"conta": c.get("name"), "onde": "reprovados", "erro": r["erro"]})
             r = []
         for ad in r or []:
+            if (ad.get("created_time") or "")[:10] < inicio:
+                continue  # anúncio antigo (de antes do início do painel)
             motivos = []
             for grupo in (ad.get("ad_review_feedback") or {}).values():
                 if isinstance(grupo, dict):
@@ -335,6 +337,7 @@ def coletar(cfg):
                 "campanha": (ad.get("campaign") or {}).get("name", ""),
                 "conjunto": (ad.get("adset") or {}).get("name", ""),
                 "motivo": " | ".join(motivos), "atualizado": ad.get("updated_time", ""),
+                "criado": ad.get("created_time", ""),
             })
 
         st = int(num(c.get("account_status")))
