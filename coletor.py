@@ -73,6 +73,19 @@ WHITE = ler_white()
 
 
 # ---------------------------------------------------------------- utilidades
+HIST_ARQ = os.path.join(PASTA, "historico_reprovados.json")
+try:
+    with open(HIST_ARQ, encoding="utf-8") as _f:
+        HIST_REPROV = json.load(_f)
+except (OSError, ValueError):
+    HIST_REPROV = {}
+
+
+def salvar_hist():
+    with open(HIST_ARQ, "w", encoding="utf-8") as f:
+        json.dump(HIST_REPROV, f, ensure_ascii=False, indent=1, sort_keys=True)
+
+
 def ler_avisos():
     try:
         with open(os.path.join(PASTA, "avisos.json"), encoding="utf-8") as f:
@@ -433,8 +446,14 @@ def coletar(cfg):
             item["hoje_impressoes"], item["hoje_gasto"] = hoje_por_ad.get(ad.get("id"), (0.0, 0.0))
             img = nome_img.get(hash_ad.get(ad.get("id")), "")
             item["imagem"] = img
-            item["white"] = item["anuncio"] in WHITE["anuncios"] or any(
-                w.lower() in img.lower() for w in WHITE["imagens"])
+            # a troca pela imagem white só aconteceu na EMAG 04 (os nomes se repetem nas outras contas)
+            item["white"] = c.get("account_id") == "789503322573609" and (item["anuncio"] in WHITE["anuncios"] or any(
+                w.lower() in img.lower() for w in WHITE["imagens"]))
+            # histórico: anúncio que já foi reprovado uma vez continua contado como reprovado
+            if item["status"] == "DISAPPROVED" and item["id"] not in HIST_REPROV:
+                HIST_REPROV[item["id"]] = {"conta": item["conta"], "anuncio": item["anuncio"],
+                                           "motivo": item["motivo"][:300], "visto_em": agora.isoformat(timespec="minutes")}
+            item["ja_reprovado"] = item["id"] in HIST_REPROV
             anuncios.append(item)
             if item["status"] in ("DISAPPROVED", "WITH_ISSUES", "PENDING_REVIEW"):
                 reprovados.append(item)
@@ -462,7 +481,7 @@ def coletar(cfg):
         "alerta_gasto_sem_venda": float(cfg.get("ALERTA_GASTO_SEM_VENDA", "300")),
         "contas": saida_contas, "linhas": linhas, "cobrancas": cobrancas,
         "status_historico": status_hist, "reprovados": reprovados, "anuncios": anuncios, "erros": erros,
-        "avisos": ler_avisos(), "chamadas_api": meta.chamadas, "vturb": dados_vturb,
+        "avisos": ler_avisos(), "historico_reprovados": HIST_REPROV, "chamadas_api": meta.chamadas, "vturb": dados_vturb,
     }
 
 
@@ -491,6 +510,7 @@ def main():
         if not cfg.get("META_TOKEN"):
             sys.exit("Falta o META_TOKEN (no .env ou como variável de ambiente).")
         dados = coletar(cfg)
+        salvar_hist()
     gerar_html(dados, destino)
     print("Painel gerado (%d contas, %d linhas, %d chamadas à API, %d erros, desde %s)" % (
         len(dados["contas"]), len(dados["linhas"]), dados.get("chamadas_api", 0),

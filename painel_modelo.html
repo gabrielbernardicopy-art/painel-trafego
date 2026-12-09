@@ -259,7 +259,7 @@ const AGORA = new Date();  // hora real de quem abre o painel
 const fmtBR = s => { const d = dataIso(s); return d ? d.toLocaleString("pt-BR", {timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"}) + " (Brasília)" : ""; };
 function situacao(a) {
   const s = a.status, ini = dataIso(a.inicio);
-  if (a.white || s === "DISAPPROVED") return ["bad", "Reprovado", "bad"];
+  if (a.white || a.ja_reprovado || s === "DISAPPROVED") return ["bad", "Reprovado", "bad"];
   if (s === "WITH_ISSUES") return ["bad", "Com problema", "bad"];
   if (s === "PENDING_REVIEW" || s === "IN_PROCESS") return ["warn", "Em análise", "rev"];
   if (s === "PREAPPROVED") return ["info", "Pré-aprovado", "ok"];

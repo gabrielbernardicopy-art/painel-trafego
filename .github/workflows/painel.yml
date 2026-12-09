@@ -6,7 +6,7 @@ on:
   workflow_dispatch: {}       # botão "Run workflow" para atualizar na hora
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
@@ -31,6 +31,15 @@ jobs:
           VTURB_TOKEN: ${{ secrets.VTURB_TOKEN }}
           VTURB_PLAYER: ${{ vars.VTURB_PLAYER }}
         run: python3 coletor.py --saida dist
+      - name: Guardar histórico de reprovados
+        run: |
+          if ! git diff --quiet -- historico_reprovados.json 2>/dev/null || [ -n "$(git status --porcelain historico_reprovados.json)" ]; then
+            git config user.name "painel-bot"
+            git config user.email "painel-bot@users.noreply.github.com"
+            git add historico_reprovados.json
+            git commit -m "Histórico de reprovados"
+            git pull --rebase -q origin main && git push -q origin HEAD:main || echo "não consegui salvar o histórico agora"
+          fi
       - name: Montar o site
         run: |
           mkdir -p site
