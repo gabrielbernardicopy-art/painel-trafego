@@ -258,9 +258,9 @@ function alertas() {
   const adsC = (D.anuncios || []).filter(a => !nomeConta || a.conta === nomeConta);
   const nRep = adsC.filter(a => situacao(a)[2] === "bad").length;
   const vaiAds = "document.querySelector('#tabs [data-s=ads]').click();document.querySelector('#f-st [data-f=bad]').click();document.getElementById('tabs').scrollIntoView();return false";
-  if (nRep) al.push(["bad", `<a href="#" onclick="${vaiAds}">${nRep} anúncio(s) reprovado(s), contando os que viraram white — ver lista</a>`]);
-  const whiteAtivo = adsC.filter(a => a.white && a.status === "ACTIVE" && a.conjunto_status === "ACTIVE");
-  if (whiteAtivo.length) al.push(["bad", `${whiteAtivo.length} anúncio(s) WHITE aprovado(s) com o conjunto ainda ATIVO (vai gastar com a imagem neutra): ${whiteAtivo.map(a => esc(a.anuncio)).join(", ")}`]);
+  if (nRep) al.push(["bad", `<a href="#" onclick="${vaiAds}">${nRep} anúncio(s) reprovado(s) — ver lista</a>`]);
+  const nWhite = adsC.filter(a => a.white).length;
+  if (nWhite) al.push(["warn", `Nos ${nWhite} anúncios reprovados subimos uma imagem white; assim que aprovou, pausamos o conjunto.`]);
   if (D.erros.length) al.push(["warn", `${D.erros.length} erro(s) na coleta (aba Erros da coleta)`]);
   al.sort((a, b) => (a[0] === "bad" ? 0 : 1) - (b[0] === "bad" ? 0 : 1));
   const li = ([k, t]) => `<li><span class="pill p-${k}">${k === "bad" ? "urgente" : "atenção"}</span> ${t}</li>`;
@@ -332,13 +332,7 @@ function contas(ls) {
 const AGORA = new Date(D.gerado_em);
 function situacao(a) {
   const st = a.status, ini = a.inicio ? new Date(a.inicio.replace(/([+-]\d\d)(\d\d)$/, "$1:$2")) : null;
-  if (a.white) {  // reprovado que virou white: continua contando como reprovado
-    if (st === "DISAPPROVED" || st === "WITH_ISSUES") return ["bad", "Reprovado (vai virar white)", "bad"];
-    if (st === "PENDING_REVIEW" || st === "IN_PROCESS") return ["bad", "Reprovado → white em análise", "bad"];
-    if (/PAUSED/.test(st) || a.conjunto_status === "PAUSED") return ["bad", "Reprovado → white aprovado + pausado", "bad"];
-    if (st === "ACTIVE") return ["bad", "Reprovado → white aprovado · CONJUNTO ATIVO", "bad"];
-    return ["bad", "Reprovado → white", "bad"];
-  }
+  if (a.white) return ["bad", "Reprovado", "bad"];  // foi reprovado no começo: continua contando como reprovado
   if (st === "DISAPPROVED") return ["bad", "Reprovado", "bad"];
   if (st === "WITH_ISSUES") return ["bad", "Com problema", "bad"];
   if (st === "PENDING_REVIEW" || st === "IN_PROCESS") return ["warn", "Em análise", "rev"];
@@ -364,9 +358,9 @@ function anuncios() {
   const ls = todos.filter(a => !filtroSt || situacao(a)[2] === filtroSt);
   const din = (v, m) => v == null ? "–" : fmt$(brl(v, m)) + (m === "USD" ? `<br><span class="mut">US$ ${v.toFixed(2)}</span>` : "");
   tabela("t-ads", [
-    {t: "Anúncio", l: 1, v: a => a.anuncio, f: a => `<div class="nome" title="${esc(a.anuncio)}">${a.white ? '<span class="pill p-warn" title="Vídeo trocado por imagem neutra (white)">WHITE</span> ' : ""}${esc(a.anuncio)}</div><span class="mut">${esc(a.campanha)} › ${esc(a.conjunto)}</span>`, tot: x => `${x.length} anúncios`},
+    {t: "Anúncio", l: 1, v: a => a.anuncio, f: a => `<div class="nome" title="${esc(a.anuncio)}">${esc(a.anuncio)}</div><span class="mut">${esc(a.campanha)} › ${esc(a.conjunto)}</span>`, tot: x => `${x.length} anúncios`},
     {t: "Status", l: 1, v: a => situacao(a)[1], f: a => { const [k, t] = situacao(a); return `<span class="pill p-${k}">${t}</span>`; }},
-    {t: "Começa a gastar", l: 1, v: a => a.inicio, f: a => a.inicio ? `${fmtD(dataIni(a.inicio).toISOString())}<br><span class="mut">${falta(a.inicio)}</span>` : "–"},
+    {t: "Começa a gastar", l: 1, v: a => a.inicio, f: a => a.white || situacao(a)[2] !== "ok" ? "–" : a.inicio ? `${fmtD(dataIni(a.inicio).toISOString())}<br><span class="mut">${falta(a.inicio)}</span>` : "–"},
     {t: "Orçamento/dia", v: a => a.orcamento_dia == null ? -1 : brl(a.orcamento_dia, a.moeda), f: a => a.orcamento_dia != null ? din(a.orcamento_dia, a.moeda) : a.orcamento_total != null ? din(a.orcamento_total, a.moeda) + '<br><span class="mut">total</span>' : "–",
       tot: x => fmt$(x.filter(a => situacao(a)[2] === "ok").reduce((s2, a) => s2 + brl(a.orcamento_dia || 0, a.moeda), 0)) + '<br><span class="mut">dos aprovados</span>'},
     {t: "Lance (teto)", v: a => a.lance == null ? -1 : brl(a.lance, a.moeda), f: a => din(a.lance, a.moeda)},
@@ -394,9 +388,9 @@ function simples() {
     {t: "Valor", v: r => r.valor == null ? -1 : brl(r.valor, r.moeda), f: r => r.valor == null ? "–" : fmt$(brl(r.valor, r.moeda)) + (r.moeda === "USD" ? `<br><span class="mut">US$ ${r.valor.toFixed(2)}</span>` : ""), tot: ls => fmt$(ls.filter(r => PAGTO.includes(r.tipo)).reduce((s, r) => s + brl(r.valor, r.moeda), 0)) + " pagos"},
   ], cb, true);
   const nomeConta = st.conta ? (D.contas.find(c => c.id === st.conta) || {}).nome : null;
-  tabela("t-rep", [{t: "Conta", l: 1, v: r => r.conta}, {t: "Status", l: 1, v: r => r.status}, {t: "Anúncio", l: 1, v: r => r.anuncio},
+  tabela("t-rep", [{t: "Conta", l: 1, v: r => r.conta}, {t: "Status", l: 1, v: r => situacao(r)[1]}, {t: "Anúncio", l: 1, v: r => r.anuncio},
     {t: "Campanha › Conjunto", l: 1, v: r => `${r.campanha} › ${r.conjunto}`}, {t: "Motivo", l: 1, v: r => r.motivo, f: r => `<div style="white-space:normal;max-width:520px">${esc(r.motivo)}</div>`}, {t: "Criado", l: 1, v: r => r.criado, f: r => fmtD(r.criado)}, {t: "Atualizado", l: 1, v: r => r.atualizado, f: r => fmtD(r.atualizado)}],
-    D.reprovados.filter(r => !nomeConta || r.conta === nomeConta));
+    (D.anuncios || []).filter(a => situacao(a)[2] === "bad" && (!nomeConta || a.conta === nomeConta)));
   tabela("t-hist", [{t: "Data", l: 1, v: r => r.data, f: r => fmtD(r.data)}, {t: "Conta", l: 1, v: r => r.conta}, {t: "De", l: 1, v: r => r.de}, {t: "Para", l: 1, v: r => r.para}],
     D.status_historico.filter(h => !st.conta || h.conta_id === st.conta));
   tabela("t-err", [{t: "Conta", l: 1, v: r => r.conta}, {t: "Onde", l: 1, v: r => r.onde}, {t: "Erro", l: 1, v: r => r.erro}], D.erros);
@@ -417,7 +411,7 @@ document.getElementById("met-pad").onclick = () => { escolhidas = PADRAO.slice()
 document.getElementById("met-tudo").onclick = () => { escolhidas = M.map(m => m.k); guarda.set("painel_metricas", escolhidas); painelMetricas(); tudo(); };
 
 // ---------- controles
-function tudo() { const n = D.reprovados.filter(r => r.status === "DISAPPROVED").length; document.getElementById("n-rep").textContent = n ? ` (${n})` : ""; const ls = linhasFiltradas(); topo(ls); alertas(); anuncios(); desemp(ls); contas(ls); simples(); }
+function tudo() { const n = (D.anuncios || []).filter(a => situacao(a)[2] === "bad").length; document.getElementById("n-rep").textContent = n ? ` (${n})` : ""; const ls = linhasFiltradas(); topo(ls); alertas(); anuncios(); desemp(ls); contas(ls); simples(); }
 const seg = (id, attr, fn) => document.getElementById(id).addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
   document.querySelectorAll(`#${id} button`).forEach(x => x.classList.toggle("on", x === b)); fn(b.dataset[attr]);
