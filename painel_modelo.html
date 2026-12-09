@@ -93,6 +93,7 @@
   <h2>Anúncios <span class="mut" id="ads-resumo"></span></h2>
   <div class="bar">
     <select id="f-conta"><option value="">Todas as contas</option></select>
+    <select id="f-status"><option value="">Todos os status</option><option value="ok">Aprovados</option><option value="bad">Reprovados</option><option value="rev">Em análise</option><option value="pause">Pausados</option></select>
     <input id="busca" placeholder="Filtrar por nome" size="22">
     <button class="b" id="bt-met">Escolher métricas</button>
     <span class="setas"><button class="b" id="esq" title="Rolar para a esquerda">◀</button> <button class="b" id="dir" title="Rolar para a direita (mais métricas)">▶</button></span>
@@ -469,6 +470,7 @@ const seg = (id, attr, fn) => document.getElementById(id).addEventListener("clic
 seg("per", "p", p => { st.per = p; document.getElementById("custom").style.display = p === "custom" ? "" : "none"; tudo(); });
 document.getElementById("de").oninput = e => { st.de = e.target.value; tudo(); };
 document.getElementById("ate").oninput = e => { st.ate = e.target.value; tudo(); };
+document.getElementById("f-status").onchange = e => { st.filtro = e.target.value; anuncios(); };
 const selConta = document.getElementById("f-conta");
 for (const c of D.contas) selConta.insertAdjacentHTML("beforeend", `<option>${esc(c.nome)}</option>`);
 if (D.contas.length < 2) selConta.style.display = "none";
