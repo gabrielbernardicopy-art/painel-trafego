@@ -72,12 +72,12 @@
   </div>
 
   <div class="hero" id="hero"></div>
-  <div class="cards" id="cards"></div>
+
   <div class="alertas" id="alertas"></div>
 
   <div class="tabs" id="tabs">
-    <button data-s="ads" class="on">Anúncios<span id="n-ads"></span></button>
-    <button data-s="desemp">Desempenho</button>
+    <button data-s="desemp" class="on">Desempenho por criativo</button>
+    <button data-s="ads">Anúncios<span id="n-ads"></span></button>
     <button data-s="contas">Contas e cobrança</button>
     <button data-s="cobr">Cobranças</button>
     <button data-s="rep">Reprovados<span id="n-rep"></span></button>
@@ -85,7 +85,7 @@
     <button data-s="err">Erros da coleta</button>
   </div>
 
-  <section class="sec on" id="s-ads">
+  <section class="sec" id="s-ads">
     <div class="bar">
       <div class="seg" id="f-st">
         <button data-f="" class="on">Todos</button><button data-f="ok">Aprovados</button><button data-f="bad">Reprovados</button><button data-f="rev">Em análise</button><button data-f="pause">Pausados</button>
@@ -95,15 +95,15 @@
     <div class="wrap"><table id="t-ads"></table></div>
     <p class="ajuda">Status vem do Meta a cada atualização. "Programado" = aprovado e esperando o horário de início. Orçamento e lance estão na moeda da conta e convertidos para R$. Horários no horário de Brasília.</p>
   </section>
-  <section class="sec" id="s-desemp">
+  <section class="sec on" id="s-desemp">
     <div class="bar">
       <div class="seg" id="niv">
-        <button data-n="conta">Conta</button><button data-n="campanha" class="on">Campanha</button><button data-n="conjunto">Conjunto</button><button data-n="anuncio">Anúncio</button><button data-n="dia">Dia</button>
+        <button data-n="criativo" class="on">Criativo</button><button data-n="anuncio">Anúncio (hook)</button><button data-n="conjunto">Conjunto</button><button data-n="campanha">Campanha</button><button data-n="conta">Conta</button><button data-n="dia">Dia</button>
       </div>
       <input id="busca" placeholder="Filtrar por nome" size="24">
       <button class="b" id="bt-met">Escolher métricas</button>
     </div>
-    <div id="metricas"><div class="grid" id="met-grid"></div>
+    <div id="metricas"><p style="margin:0 0 10px"><b>★ Métrica de corte (1ª coluna):</b> <select id="met-kpi"></select></p><div class="grid" id="met-grid"></div>
       <p class="ajuda"><button class="b" id="met-pad">Voltar ao padrão</button> <button class="b" id="met-tudo">Marcar todas</button></p>
     </div>
     <div class="wrap"><table id="t-desemp"></table></div>
@@ -167,12 +167,15 @@ const M = [
   {k: "r100", t: "Retenção 100%", v: a => dv(a.p100, a.video_3s), f: fmtP, g: "Vídeo"},
 ];
 const PADRAO = ["gasto", "cpm", "cliques_link", "ctr", "cpc", "lpv", "connect", "ic", "custo_ic", "compras", "cpa", "roas", "hook", "hold"];
+// métrica de corte (KPI principal). Provisória até o Gabriel definir.
+const CUSTO = ["cpm", "cpc_todos", "cpc", "custo_lpv", "custo_ic", "cpa", "custo_lead"];
+let KPI = guarda.get("painel_kpi", "cpa");
 let escolhidas = guarda.get("painel_metricas", PADRAO).filter(k => M.some(m => m.k === k));
 if (!escolhidas.length) escolhidas = PADRAO.slice();
 
 // ---------- estado
 const ontem = (() => { const d = new Date(D.hoje + "T12:00:00"); d.setDate(d.getDate() - 1); return d.toISOString().slice(0, 10); })();
-let st = {per: "tudo", de: D.inicio, ate: D.hoje, conta: "", niv: guarda.get("painel_nivel", "campanha"), busca: ""};
+let st = {per: "tudo", de: D.inicio, ate: D.hoje, conta: "", niv: guarda.get("painel_nivel2", "criativo"), busca: ""};
 function faixa() {
   if (st.per === "hoje") return [D.hoje, D.hoje];
   if (st.per === "ontem") return [ontem, ontem];
@@ -205,10 +208,12 @@ function tabela(id, cols, linhas, total, ordPadrao) {
       const c = cols[ord.i];
       ls.sort((a, b) => {
         const x = c.v(a), y = c.v(b);
-        const r = (typeof x === "number" || typeof y === "number")
-          ? (isFinite(x) ? x : -Infinity) - (isFinite(y) ? y : -Infinity)
-          : String(x ?? "").localeCompare(String(y ?? ""), "pt-BR");
-        return ord.d * r;
+        if (typeof x === "number" || typeof y === "number") {
+          const fx = isFinite(x), fy = isFinite(y);
+          if (!fx || !fy) return fx === fy ? 0 : fx ? -1 : 1;  // sem valor ("–") sempre no fim
+          return ord.d * (x - y);
+        }
+        return ord.d * String(x ?? "").localeCompare(String(y ?? ""), "pt-BR");
       });
     }
     el.innerHTML = `<thead><tr>${cols.map((c, i) => `<th class="${c.l ? "l" : ""}" data-i="${i}">${c.t}${ord && ord.i === i ? (ord.d > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}</tr></thead>
@@ -223,18 +228,55 @@ function tabela(id, cols, linhas, total, ordPadrao) {
   desenha();
 }
 
+// ---------- vendas da Hubla (tempo real, lidas ao abrir a página)
+const HUBLA_URL = "https://painel-trafego-hubla.hubla.workers.dev/vendas";
+let HUBLA = null;  // null = ainda carregando ou indisponível
+const diaSP = iso => new Date(iso).toLocaleDateString("en-CA", {timeZone: "America/Sao_Paulo"});
+function classe(t) {
+  t = (t || "").toLowerCase();
+  if (/chargeback|dispute|contest/.test(t)) return "chargeback";
+  if (/refund|reembols/.test(t)) return "reembolso";
+  if (/payment_succeeded|paid|approved|aprovad|completed|success/.test(t)) return "venda";
+  return "";
+}
+function hublaPeriodo() {
+  if (!HUBLA) return null;
+  const [a, b] = faixa(), vistos = new Set(), r = {vendas: 0, receita: 0, reembolsos: 0, chargebacks: 0};
+  for (const v of HUBLA) {
+    const k = classe(v.tipo), d = diaSP(v.recebido);
+    if (!k || d < a || d > b || vistos.has(k + v.id)) continue;
+    vistos.add(k + v.id);
+    if (k === "venda") { r.vendas++; r.receita += v.valor || 0; }
+    else if (k === "reembolso") { r.reembolsos++; r.receita -= v.valor || 0; }
+    else { r.chargebacks++; r.receita -= v.valor || 0; }
+  }
+  return r;
+}
+async function carregaHubla() {
+  try {
+    const r = await fetch(HUBLA_URL + "?desde=" + D.inicio, {cache: "no-store"});
+    HUBLA = (await r.json()).vendas || [];
+  } catch (e) { HUBLA = null; }
+  topo(linhasFiltradas());
+}
+setInterval(carregaHubla, 60000);
+
 // ---------- topo: cartões e alertas
 function topo(ls) {
   const a = agrega(ls);
   const n = v => fmtN(v);
+  const h = hublaPeriodo();
+  const vendas = h ? h.vendas : a.compras;
+  const fonte = h ? `Hubla (tempo real) · pixel: ${n(a.compras)}` : `pixel do Meta (Hubla indisponível)`;
+  const extra = h ? ` · receita ${fmt$(h.receita)}${h.reembolsos ? ` · ${h.reembolsos} reembolso(s)` : ""}${h.chargebacks ? ` · ${h.chargebacks} chargeback(s)` : ""}` : ` · receita ${fmt$(a.receita)}`;
   document.getElementById("hero").innerHTML = `
-    <div><span>VENDAS</span><b>${n(a.compras)}</b><small>compras no pixel · receita ${fmt$(a.receita)}</small></div>
-    <div><span>CPA</span><b>${fmt$(dv(a.gasto, a.compras))}</b><small>${fmt$(a.gasto)} gastos ÷ ${n(a.compras)} vendas</small></div>
-    <div><span>CONVERSÃO DO CHECKOUT</span><b>${fmtP(dv(a.compras, a.ic))}</b><small>${n(a.compras)} vendas ÷ ${n(a.ic)} checkouts iniciados</small></div>`;
+    <div><span>VENDAS</span><b>${n(vendas)}</b><small>${fonte}${extra}</small></div>
+    <div><span>CPA</span><b>${fmt$(dv(a.gasto, vendas))}</b><small>${fmt$(a.gasto)} gastos ÷ ${n(vendas)} vendas${h ? " (Hubla)" : ""}</small></div>
+    <div><span>CONVERSÃO DO CHECKOUT</span><b>${fmtP(dv(vendas, a.ic))}</b><small>${n(vendas)} vendas${h ? " (Hubla)" : ""} ÷ ${n(a.ic)} checkouts iniciados</small></div>`;
   const cards = [["Valor gasto", fmt$(a.gasto)], ["ROAS", fmtX(dv(a.receita, a.gasto))],
     ["Initiate checkout", fmtN(a.ic)], ["Custo por IC", fmt$(dv(a.gasto, a.ic))], ["CPC (link)", fmt$(dv(a.gasto, a.cliques_link))],
     ["CPM", fmt$(dv(a.gasto, a.impressoes) * 1000)], ["CTR (link)", fmtP(dv(a.cliques_link, a.impressoes))], ["Connect rate", fmtP(dv(a.lpv, a.cliques_link))], ["Hook rate", fmtP(dv(a.video_3s, a.impressoes))]];
-  document.getElementById("cards").innerHTML = cards.map(([t, v]) => `<div class="card"><b>${v}</b><span>${t}</span></div>`).join("");
+
   const [x, y] = faixa();
   document.getElementById("per-txt").textContent = x === y ? fmtDia(x) : `${fmtDia(x)} a ${fmtDia(y)}`;
 }
@@ -270,7 +312,10 @@ function alertas() {
 }
 
 // ---------- Desempenho
+// criativo = parte do nome antes do hook (ALINE-R1-C2-HK4-04 -> ALINE-R1-C2)
+const criativo = r => { const m = String(r.anuncio || "").match(/^(.*?-C\d+)(?=-HK|-H\d|$)/i); return m ? m[1] : String(r.anuncio || ""); };
 const NIV = {
+  criativo: {t: "Criativo", k: r => r.conta_id + "|" + criativo(r), nome: g => criativo(g), sub: g => `${g._nAds} hook(s) · ${g.campanha}`},
   conta: {t: "Conta", k: r => r.conta_id, nome: g => g.conta, sub: () => ""},
   campanha: {t: "Campanha", k: r => r.campanha_id, nome: g => g.campanha, sub: g => g.conta},
   conjunto: {t: "Conjunto", k: r => r.conjunto_id, nome: g => g.conjunto, sub: g => g.campanha},
@@ -287,19 +332,20 @@ function desemp(ls) {
     if (!grupos.has(k)) grupos.set(k, {meta: r, rows: []});
     grupos.get(k).rows.push(r);
   }
-  const linhas = [...grupos.values()].map(g => ({...g.meta, ...agrega(g.rows), _rows: g.rows})).filter(g => g.gasto > 0 || g.impressoes > 0);
-  const ms = escolhidas.map(k => M.find(m => m.k === k));
+  const linhas = [...grupos.values()].map(g => ({...g.meta, ...agrega(g.rows), _rows: g.rows, _nAds: new Set(g.rows.map(r => r.anuncio_id)).size})).filter(g => g.gasto > 0 || g.impressoes > 0);
+  const ms = [KPI].concat(escolhidas.filter(k => k !== KPI)).map(k => M.find(m => m.k === k)).filter(Boolean);
   const cols = [{t: N.t, l: 1, v: g => st.niv === "dia" ? g.data : N.nome(g),
     f: g => `<div class="nome" title="${esc(N.nome(g))}">${esc(N.nome(g))}</div>${N.sub(g) ? `<span class="mut">${esc(N.sub(g))}</span>` : ""}`,
     tot: ls2 => `Total (${ls2.length})`}]
-    .concat(ms.map(m => ({t: m.t, v: g => m.v(g), f: g => {
+    .concat(ms.map((m, i) => ({t: i === 0 ? "★ " + m.t + " (corte)" : m.t, v: g => m.v(g), f: g => {
       const v = m.v(g);
       const cls = m.k === "roas" && isFinite(v) ? (v >= 1 ? "pos" : "neg") : "";
-      return cls ? `<span class="${cls}">${m.f(v)}</span>` : m.f(v);
+      const txt = cls ? `<span class="${cls}">${m.f(v)}</span>` : m.f(v);
+      return i === 0 ? `<b style="font-size:15px">${txt}</b>` : txt;
     }, tot: ls2 => m.f(m.v(agrega(ls2.flatMap(x => x._rows)))) })));
   const td = document.getElementById("t-desemp");
   if (td._nivel !== st.niv || td._ncols !== cols.length) {
-    td._ord = st.niv === "dia" ? {i: 0, d: -1} : {i: Math.max(1, cols.findIndex(c => c.t === "Valor gasto")), d: -1};
+    td._ord = st.niv === "dia" ? {i: 0, d: -1} : {i: 1, d: CUSTO.includes(KPI) ? 1 : -1};
     td._nivel = st.niv; td._ncols = cols.length;
   }
   tabela("t-desemp", cols, linhas, true);
@@ -399,6 +445,7 @@ function simples() {
 // ---------- escolher métricas
 function painelMetricas() {
   const grupos = [...new Set(M.map(m => m.g))];
+  document.getElementById("met-kpi").innerHTML = M.map(m => `<option value="${m.k}" ${m.k === KPI ? "selected" : ""}>${m.t}</option>`).join("");
   document.getElementById("met-grid").innerHTML = grupos.map(g => `<div><small>${g}</small>${M.filter(m => m.g === g).map(m =>
     `<label><input type="checkbox" value="${m.k}" ${escolhidas.includes(m.k) ? "checked" : ""}> ${m.t}</label>`).join("")}</div>`).join("");
   document.querySelectorAll("#met-grid input").forEach(i => i.onchange = () => {
@@ -406,6 +453,7 @@ function painelMetricas() {
     guarda.set("painel_metricas", escolhidas); tudo();
   });
 }
+document.getElementById("met-kpi").onchange = e => { KPI = e.target.value; guarda.set("painel_kpi", KPI); document.getElementById("t-desemp")._nivel = null; tudo(); };
 document.getElementById("bt-met").onclick = () => document.getElementById("metricas").classList.toggle("on");
 document.getElementById("met-pad").onclick = () => { escolhidas = PADRAO.slice(); guarda.set("painel_metricas", escolhidas); painelMetricas(); tudo(); };
 document.getElementById("met-tudo").onclick = () => { escolhidas = M.map(m => m.k); guarda.set("painel_metricas", escolhidas); painelMetricas(); tudo(); };
@@ -417,7 +465,7 @@ const seg = (id, attr, fn) => document.getElementById(id).addEventListener("clic
   document.querySelectorAll(`#${id} button`).forEach(x => x.classList.toggle("on", x === b)); fn(b.dataset[attr]);
 });
 seg("per", "p", p => { st.per = p; document.getElementById("custom").style.display = p === "custom" ? "" : "none"; tudo(); });
-seg("niv", "n", n => { st.niv = n; guarda.set("painel_nivel", n); tudo(); });
+seg("niv", "n", n => { st.niv = n; guarda.set("painel_nivel2", n); tudo(); });
 document.querySelectorAll("#niv button").forEach(b => b.classList.toggle("on", b.dataset.n === st.niv));
 document.getElementById("de").oninput = e => { st.de = e.target.value; tudo(); };
 document.getElementById("ate").oninput = e => { st.ate = e.target.value; tudo(); };
@@ -430,6 +478,7 @@ document.getElementById("tabs").addEventListener("click", e => {
 });
 painelMetricas();
 tudo();
+carregaHubla();
 </script>
 </body>
 </html>
