@@ -425,8 +425,15 @@ function anuncios() {
    .concat(escolhidas.map(k => M.find(m => m.k === k)).filter(Boolean).map(m => ({t: m.t, v: a => m.v(a), f: a => {
       const v = m.v(a); return m.k === "roas" && isFinite(v) ? `<span class="${v >= 1 ? "pos" : "neg"}">${m.f(v)}</span>` : m.f(v); }, tot: x => m.f(m.v(tot(x)))})));
   const el = document.getElementById("t-ads");
-  if (el._n !== cols.length) { el._ord = null; el._n = cols.length; }
-  tabela(el, cols, lista, {i: 6, d: -1});
+  // filtro "Reprovados": só o anúncio (com a conta) e o status, sem métricas
+  const soReprov = st.filtro === "bad";
+  const usar = soReprov ? [
+    {t: "Anúncio", l: 1, v: a => a.anuncio, f: a => `<div class="nome" title="${esc(a.anuncio)}">${esc(a.anuncio)}</div><span class="mut">${esc(a.conta || "")}</span>`, tot: x => `${x.length} reprovados`},
+    {t: "Status", l: 1, v: a => a.conta, f: () => `<span class="pill p-bad">Reprovado</span>`},
+  ] : cols;
+  if (el._n !== usar.length) { el._ord = null; el._n = usar.length; }
+  el.style.width = soReprov ? "auto" : "";
+  tabela(el, usar, soReprov ? lista.map(a => ({...a, _reprov: false})) : lista, soReprov ? {i: 0, d: 1} : {i: 6, d: -1});
   ajustaRolagem();
 }
 

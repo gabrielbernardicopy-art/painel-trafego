@@ -66,12 +66,15 @@ def ler_white():
         with open(os.path.join(PASTA, "white.json"), encoding="utf-8") as f:
             w = json.load(f)
         return {"anuncios": set(w.get("anuncios", [])), "imagens": list(w.get("imagens", [])),
-                "hooks": {k: set(v) for k, v in (w.get("hooks_por_conta") or {}).items()}}
+                "hooks": {k: set(v) for k, v in (w.get("hooks_por_conta") or {}).items()},
+                "hashes": set(w.get("hashes", []))}
     except (OSError, ValueError):
-        return {"anuncios": set(), "imagens": [], "hooks": {}}
+        return {"anuncios": set(), "imagens": [], "hooks": {}, "hashes": set()}
 
 
-def eh_white(conta_id, nome, img):
+def eh_white(conta_id, nome, img, hash_img=None):
+    if hash_img and hash_img in WHITE["hashes"]:
+        return True
     if img and any(x.lower() in img.lower() for x in WHITE["imagens"]):
         return True
     if conta_id == "789503322573609" and nome in WHITE["anuncios"]:
@@ -333,7 +336,7 @@ def coletar(cfg):
                        % (c["id"], inicio)) for c in contas])
     # todos os anúncios (status, revisão, orçamento e horário de início)
     todos_ads = meta.lote([(c["id"], "%s/ads?fields=name,effective_status,configured_status,ad_review_feedback,"
-                            "created_time,updated_time,creative{object_story_spec{link_data{image_hash}}},campaign{name,effective_status,start_time,stop_time,"
+                            "created_time,updated_time,creative{image_hash,object_story_spec{link_data{image_hash}}},campaign{name,effective_status,start_time,stop_time,"
                             "daily_budget,lifetime_budget,bid_strategy},adset{name,effective_status,start_time,"
                             "end_time,daily_budget,lifetime_budget,bid_amount,optimization_goal}&limit=200&filtering=%s"
                             % (c["id"], urllib.parse.quote(json.dumps([{"field": "created_time", "operator": "GREATER_THAN",
@@ -416,7 +419,8 @@ def coletar(cfg):
         # imagem usada em cada anúncio (para reconhecer o "white")
         hash_ad = {}
         for ad in r or []:
-            h = ((((ad.get("creative") or {}).get("object_story_spec") or {}).get("link_data") or {}).get("image_hash"))
+            h = (ad.get("creative") or {}).get("image_hash") or (
+                (((ad.get("creative") or {}).get("object_story_spec") or {}).get("link_data") or {}).get("image_hash"))
             if h and (ad.get("created_time") or "")[:10] >= inicio:
                 hash_ad[ad.get("id")] = h
         nome_img = {}
@@ -458,7 +462,7 @@ def coletar(cfg):
             img = nome_img.get(hash_ad.get(ad.get("id")), "")
             item["imagem"] = img
             # a troca pela imagem white só aconteceu na EMAG 04 (os nomes se repetem nas outras contas)
-            item["white"] = eh_white(c.get("account_id"), item["anuncio"], img)
+            item["white"] = eh_white(c.get("account_id"), item["anuncio"], img, hash_ad.get(ad.get("id")))
             # histórico: anúncio que já foi reprovado uma vez continua contado como reprovado
             if item["status"] == "DISAPPROVED" and item["id"] not in HIST_REPROV:
                 HIST_REPROV[item["id"]] = {"conta": item["conta"], "anuncio": item["anuncio"],
