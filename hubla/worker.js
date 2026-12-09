@@ -77,11 +77,19 @@ export default {
 
     if (req.method === "POST" && url.pathname === "/hubla") {
       const tok = req.headers.get("x-hubla-token") || "";
-      if (!env.HUBLA_TOKEN || tok !== env.HUBLA_TOKEN) return new Response("token inválido", {status: 401});
+      if (!env.HUBLA_TOKEN || tok.trim() !== env.HUBLA_TOKEN.trim()) {
+        // diagnóstico sem expor o token: só tamanho e começo do hash
+        const h = async x => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(x)))].slice(0, 4).map(b => b.toString(16).padStart(2, "0")).join("");
+        const cab = [...req.headers.keys()].filter(k => /token|auth|signature|hubla/i.test(k));
+        console.log(JSON.stringify({diag: "401", cabecalhos: cab, recebido_tam: tok.length, esperado_tam: (env.HUBLA_TOKEN || "").length,
+          recebido_hash: tok ? await h(tok.trim()) : "", esperado_hash: await h((env.HUBLA_TOKEN || "").trim())}));
+        return new Response("token inválido", {status: 401});
+      }
       let body;
       try { body = await req.json(); } catch (e) { return new Response("json inválido", {status: 400}); }
       const agora = new Date().toISOString();
-      const v = {...resumir(body), recebido: agora};
+      const v = {...resumir(body), recebido: agora,
+        teste: /true|1/i.test(req.headers.get("x-hubla-sandbox") || "") || /tester|sandbox/i.test(JSON.stringify(body).slice(0, 5000))};
       await env.VENDAS.put(`v:${agora}:${v.id}:${v.tipo}`, JSON.stringify(v));
       // cópia completa só para ajustar a leitura; some em 7 dias e nunca sai pelo GET
       await env.VENDAS.put(`bruto:${agora}:${v.id}`, JSON.stringify(body).slice(0, 20000), {expirationTtl: 604800});
@@ -97,7 +105,7 @@ export default {
         for (const k of pag.keys) {
           if (k.name.slice(2, 12) < desde) continue;
           const v = await env.VENDAS.get(k.name, "json");
-          if (v && doPainel(v, env)) out.push(v);
+          if (v && doPainel(v, env) && (!v.teste || url.searchParams.get("testes") === "1")) out.push(v);
         }
         cursor = pag.list_complete ? null : pag.cursor;
       } while (cursor);

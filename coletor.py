@@ -47,7 +47,7 @@ AD_FIELDS = ",".join([
     "video_p25_watched_actions", "video_p50_watched_actions",
     "video_p75_watched_actions", "video_p100_watched_actions",
 ])
-CHAVES_ENV = ("META_TOKEN", "USD_BRL", "CONTAS", "ALERTA_GASTO_SEM_VENDA", "DATA_INICIO")
+CHAVES_ENV = ("META_TOKEN", "USD_BRL", "CONTAS", "ALERTA_GASTO_SEM_VENDA", "DATA_INICIO", "VTURB_TOKEN", "VTURB_PLAYER")
 
 # Eventos de dinheiro que entrou no Meta (cobrança no cartão ou crédito pré-pago/Pix)
 PAGAMENTO = ("ad_account_billing_charge", "funding_event_successful")
@@ -230,6 +230,41 @@ def conferir(meta_total, linhas_conta):
             "meta": {k: m.get(k, 0.0) for k in nomes}}
 
 
+def vturb(cfg, inicio, hoje, erros):
+    """Plays, chegada ao pitch e conversões por dia, do player da VSL (API de Analytics do VTurb)."""
+    tok = cfg.get("VTURB_TOKEN")
+    if not tok:
+        return None
+    cab = {"X-Api-Token": tok, "X-Api-Version": "v1", "Content-Type": "application/json"}
+
+    def chama(caminho, corpo=None, params=None):
+        url = "https://analytics.vturb.net" + caminho + ("?" + urllib.parse.urlencode(params) if params else "")
+        req = urllib.request.Request(url, data=json.dumps(corpo).encode() if corpo is not None else None, headers=cab)
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return json.loads(r.read().decode("utf-8"))
+    try:
+        players = chama("/players/list", params={"start_date": "2025-01-01", "timezone": "America/Sao_Paulo"})
+        alvo = (cfg.get("VTURB_PLAYER") or "").strip().lower()
+        p = next((x for x in players if alvo and (x.get("id", "").lower() == alvo or alvo in x.get("name", "").lower())), None)
+        if not p:
+            erros.append({"conta": "VTurb", "onde": "player", "erro": "defina VTURB_PLAYER (id ou parte do nome). Players: "
+                          + "; ".join(x.get("name", "") for x in players[:15])})
+            return {"players": [{"id": x.get("id"), "nome": x.get("name")} for x in players]}
+        dias = chama("/sessions/stats_by_day", {"player_id": p["id"], "start_date": inicio, "end_date": hoje + " 23:59:59",
+                                                 "timezone": "America/Sao_Paulo"})
+        return {"player": p.get("name"), "pitch_seg": p.get("pitch_time"), "duracao": p.get("duration"), "dias": [{
+            "data": str(d.get("date_key", ""))[:10],
+            "views": num(d.get("total_viewed_session_uniq") or d.get("total_viewed")),
+            "plays": num(d.get("total_started_session_uniq") or d.get("total_started")),
+            "pitch": num(d.get("total_over_pitch")),
+            "cliques": num(d.get("total_clicked_session_uniq") or d.get("total_clicked")),
+            "conversoes": num(d.get("total_conversions")),
+        } for d in dias]}
+    except Exception as e:  # noqa: BLE001
+        erros.append({"conta": "VTurb", "onde": "VTurb", "erro": str(e)[:300]})
+        return None
+
+
 def cotacao(cfg):
     try:
         r = http("https://economia.awesomeapi.com.br/json/last/USD-BRL", tentativas=2)
@@ -400,6 +435,7 @@ def coletar(cfg):
             "cobrancas_falhas": falhas, "estornos": estornos, "conferencia": conferencia,
         })
 
+    dados_vturb = vturb(cfg, inicio, hoje, erros)
     usd, fonte_cot = cotacao(cfg)
     return {
         "gerado_em": agora.isoformat(timespec="seconds"), "inicio": inicio, "hoje": hoje,
@@ -407,7 +443,7 @@ def coletar(cfg):
         "alerta_gasto_sem_venda": float(cfg.get("ALERTA_GASTO_SEM_VENDA", "300")),
         "contas": saida_contas, "linhas": linhas, "cobrancas": cobrancas,
         "status_historico": status_hist, "reprovados": reprovados, "anuncios": anuncios, "erros": erros,
-        "chamadas_api": meta.chamadas,
+        "chamadas_api": meta.chamadas, "vturb": dados_vturb,
     }
 
 

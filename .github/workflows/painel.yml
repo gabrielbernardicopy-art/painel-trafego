@@ -28,6 +28,8 @@ jobs:
           CONTAS: ${{ vars.CONTAS }}
           DATA_INICIO: ${{ vars.DATA_INICIO }}
           ALERTA_GASTO_SEM_VENDA: ${{ vars.ALERTA_GASTO_SEM_VENDA }}
+          VTURB_TOKEN: ${{ secrets.VTURB_TOKEN }}
+          VTURB_PLAYER: ${{ vars.VTURB_PLAYER }}
         run: python3 coletor.py --saida dist
       - name: Montar o site
         run: |
