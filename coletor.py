@@ -252,15 +252,14 @@ def coletar(cfg):
     # cobranças, cartão e status, desde o início
     ativ = meta.lote([(c["id"], "%s/activities?fields=event_type,event_time,extra_data&since=%s&limit=500"
                        % (c["id"], inicio)) for c in contas])
-    # anúncios reprovados ou com problema
-    filtro_rep = urllib.parse.quote(json.dumps([{
-        "field": "effective_status", "operator": "IN",
-        "value": ["DISAPPROVED", "WITH_ISSUES", "PENDING_REVIEW"]}]))
-    rep = meta.lote([(c["id"], "%s/ads?fields=name,effective_status,ad_review_feedback,"
-                      "campaign{name},adset{name},updated_time,created_time&filtering=%s&limit=200"
-                      % (c["id"], filtro_rep)) for c in contas])
+    # todos os anúncios (status, revisão, orçamento e horário de início)
+    todos_ads = meta.lote([(c["id"], "%s/ads?fields=name,effective_status,configured_status,ad_review_feedback,"
+                            "created_time,updated_time,campaign{name,effective_status,start_time,stop_time,"
+                            "daily_budget,lifetime_budget,bid_strategy},adset{name,effective_status,start_time,"
+                            "end_time,daily_budget,lifetime_budget,bid_amount,optimization_goal}&limit=500"
+                            % c["id"]) for c in contas])
 
-    saida_contas, linhas, cobrancas, status_hist, reprovados = [], [], [], [], []
+    saida_contas, linhas, cobrancas, status_hist, reprovados, anuncios = [], [], [], [], [], []
     for c in contas:
         cid, moeda = c["id"], c.get("currency", "BRL")
         fonte = c.get("funding_source_details") or {}
@@ -310,7 +309,8 @@ def coletar(cfg):
             cobrancas.append({
                 "conta": c.get("name"), "conta_id": c.get("account_id"), "moeda": extra.get("currency", moeda),
                 "data": ev.get("event_time"), "tipo": tipo, "valor": valor,
-                "cartao": fonte.get("display_string", ""),
+                # o Meta só informa o cartão atual da conta; num cartão removido isso confundiria
+                "cartao": fonte.get("display_string", "") if tipo in PAGAMENTO else "",
             })
             if tipo in PAGAMENTO and valor:
                 pagos += valor
@@ -321,9 +321,9 @@ def coletar(cfg):
             elif "fail" in tipo or "decline" in tipo:
                 falhas += 1
 
-        r = rep.get(cid)
+        r = todos_ads.get(cid)
         if isinstance(r, dict):
-            erros.append({"conta": c.get("name"), "onde": "reprovados", "erro": r["erro"]})
+            erros.append({"conta": c.get("name"), "onde": "anúncios", "erro": r["erro"]})
             r = []
         for ad in r or []:
             if (ad.get("created_time") or "")[:10] < inicio:
@@ -332,13 +332,28 @@ def coletar(cfg):
             for grupo in (ad.get("ad_review_feedback") or {}).values():
                 if isinstance(grupo, dict):
                     motivos.extend("%s: %s" % (k, v) for k, v in grupo.items())
-            reprovados.append({
-                "conta": c.get("name"), "status": ad.get("effective_status"), "anuncio": ad.get("name"),
-                "campanha": (ad.get("campaign") or {}).get("name", ""),
-                "conjunto": (ad.get("adset") or {}).get("name", ""),
-                "motivo": " | ".join(motivos), "atualizado": ad.get("updated_time", ""),
-                "criado": ad.get("created_time", ""),
-            })
+            camp, cj = ad.get("campaign") or {}, ad.get("adset") or {}
+            orc = num(cj.get("daily_budget")) or num(camp.get("daily_budget"))
+            orc_total = num(cj.get("lifetime_budget")) or num(camp.get("lifetime_budget"))
+            inicios = [x for x in (camp.get("start_time"), cj.get("start_time")) if x]
+            item = {
+                "conta": c.get("name"), "conta_id": c.get("account_id"), "moeda": moeda,
+                "id": ad.get("id"), "anuncio": ad.get("name"), "status": ad.get("effective_status"),
+                "status_config": ad.get("configured_status"),
+                "campanha": camp.get("name", ""), "campanha_status": camp.get("effective_status", ""),
+                "conjunto": cj.get("name", ""), "conjunto_status": cj.get("effective_status", ""),
+                "inicio": max(inicios, key=lambda t: datetime.strptime(t, "%Y-%m-%dT%H:%M:%S%z")) if inicios else "",
+                "fim": cj.get("end_time") or camp.get("stop_time") or "",
+                "orcamento_dia": orc / 100.0 if orc else None,
+                "orcamento_total": orc_total / 100.0 if orc_total else None,
+                "lance": num(cj.get("bid_amount")) / 100.0 if cj.get("bid_amount") else None,
+                "estrategia": camp.get("bid_strategy", ""), "otimizacao": cj.get("optimization_goal", ""),
+                "motivo": " | ".join(motivos), "criado": ad.get("created_time", ""),
+                "atualizado": ad.get("updated_time", ""),
+            }
+            anuncios.append(item)
+            if item["status"] in ("DISAPPROVED", "WITH_ISSUES", "PENDING_REVIEW"):
+                reprovados.append(item)
 
         st = int(num(c.get("account_status")))
         saida_contas.append({
@@ -361,7 +376,7 @@ def coletar(cfg):
         "cotacao_usd_brl": usd, "cotacao_fonte": fonte_cot,
         "alerta_gasto_sem_venda": float(cfg.get("ALERTA_GASTO_SEM_VENDA", "300")),
         "contas": saida_contas, "linhas": linhas, "cobrancas": cobrancas,
-        "status_historico": status_hist, "reprovados": reprovados, "erros": erros,
+        "status_historico": status_hist, "reprovados": reprovados, "anuncios": anuncios, "erros": erros,
         "chamadas_api": meta.chamadas,
     }
 
