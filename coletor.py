@@ -73,6 +73,14 @@ WHITE = ler_white()
 
 
 # ---------------------------------------------------------------- utilidades
+def ler_avisos():
+    try:
+        with open(os.path.join(PASTA, "avisos.json"), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return []
+
+
 def ler_env():
     cfg = {}
     caminho = os.path.join(PASTA, ".env")
@@ -306,6 +314,13 @@ def coletar(cfg):
                             "end_time,daily_budget,lifetime_budget,bid_amount,optimization_goal}&limit=500"
                             % c["id"]) for c in contas])
 
+    # impressões e gasto de HOJE por anúncio (dia no fuso da conta)
+    hoje_ads = meta.lote([(c["id"], "%s/insights?date_preset=today&level=ad&fields=ad_id,impressions,spend&limit=500"
+                           % c["id"]) for c in contas])
+    hoje_por_ad = {}
+    for v in hoje_ads.values():
+        for l in (v if isinstance(v, list) else []):
+            hoje_por_ad[l.get("ad_id")] = (num(l.get("impressions")), num(l.get("spend")))
     saida_contas, linhas, cobrancas, status_hist, reprovados, anuncios = [], [], [], [], [], []
     for c in contas:
         cid, moeda = c["id"], c.get("currency", "BRL")
@@ -412,6 +427,7 @@ def coletar(cfg):
                 "motivo": " | ".join(motivos), "criado": ad.get("created_time", ""),
                 "atualizado": ad.get("updated_time", ""),
             }
+            item["hoje_impressoes"], item["hoje_gasto"] = hoje_por_ad.get(ad.get("id"), (0.0, 0.0))
             img = nome_img.get(hash_ad.get(ad.get("id")), "")
             item["imagem"] = img
             item["white"] = item["anuncio"] in WHITE["anuncios"] or any(
@@ -443,7 +459,7 @@ def coletar(cfg):
         "alerta_gasto_sem_venda": float(cfg.get("ALERTA_GASTO_SEM_VENDA", "300")),
         "contas": saida_contas, "linhas": linhas, "cobrancas": cobrancas,
         "status_historico": status_hist, "reprovados": reprovados, "anuncios": anuncios, "erros": erros,
-        "chamadas_api": meta.chamadas, "vturb": dados_vturb,
+        "avisos": ler_avisos(), "chamadas_api": meta.chamadas, "vturb": dados_vturb,
     }
 
 

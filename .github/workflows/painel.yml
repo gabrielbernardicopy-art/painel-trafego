@@ -2,7 +2,7 @@ name: Atualizar painel
 
 on:
   schedule:
-    - cron: "*/30 * * * *"   # a cada 30 min (o GitHub pode atrasar alguns minutos)
+    - cron: "*/30 * * * *"   # a cada 30 min; o GitHub às vezes não dispara, por isso o Mac também dispara a cada 15 min (disparar.sh) (o GitHub pode atrasar alguns minutos)
   workflow_dispatch: {}       # botão "Run workflow" para atualizar na hora
 
 permissions:

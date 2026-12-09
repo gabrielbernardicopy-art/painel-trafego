@@ -254,7 +254,8 @@ function agrega(ls) {
 }
 
 // ---------- veiculação (status como no Gerenciador)
-const AGORA = new Date(D.gerado_em);
+const AGORA = new Date();  // hora real de quem abre o painel
+const fmtBR = s => { const d = dataIso(s); return d ? d.toLocaleString("pt-BR", {timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"}) + " (Brasília)" : ""; };
 function situacao(a) {
   const s = a.status, ini = dataIso(a.inicio);
   if (a.white || s === "DISAPPROVED") return ["bad", "Reprovado", "bad"];
@@ -264,7 +265,11 @@ function situacao(a) {
   if (s === "PAUSED") return ["warn", "Desativado", "pause"];
   if (s === "ADSET_PAUSED") return ["warn", "Conjunto desativado", "pause"];
   if (s === "CAMPAIGN_PAUSED") return ["warn", "Campanha desativada", "pause"];
-  if (s === "ACTIVE") return ini && ini > AGORA ? ["info", "Programado", "ok"] : ["ok", "Ativo", "ok"];
+  if (s === "ACTIVE") {
+    if (ini && ini > AGORA) return ["info", "Programado", "ok"];
+    if (a.hoje_impressoes > 0) return ["ok", "Veiculando", "ok"];
+    return ["warn", "Preparando para veicular", "ok"];
+  }
   return ["warn", s === "ARCHIVED" ? "Arquivado" : s === "DELETED" ? "Excluído" : s, "pause"];
 }
 function falta(s) {
@@ -344,6 +349,7 @@ function alertas() {
     if (/chargeback/.test(r.tipo)) al.push(["bad", `<b>${esc(r.conta)}</b>: estorno bancário em ${fmtD(r.data)}`]);
     else if (/fail|decline/.test(r.tipo)) al.push(["bad", `<b>${esc(r.conta)}</b>: cobrança recusada em ${fmtD(r.data)}`]);
   }
+  for (const av of D.avisos || []) al.push([av.tipo || "warn", `${av.conta ? `<b>${esc(av.conta)}</b>: ` : ""}${esc(av.texto)}`]);
   const nWhite = (D.anuncios || []).filter(a => a.white).length;
   if (nWhite) al.push(["warn", `Nos ${nWhite} anúncios reprovados subimos uma imagem white; assim que aprovou, pausamos o conjunto.`]);
   for (const e of D.erros.filter(e => e.onde !== "conferência com o Meta")) al.push(["warn", `Erro na coleta (${esc(e.onde)}): ${esc(e.erro)}`]);
@@ -397,7 +403,15 @@ function anuncios() {
   const din = (v, m) => v == null ? "–" : fmt$(brl(v, m));
   const cols = [
     {t: "Anúncio", l: 1, fix: 1, ref: () => "Média do relatório <span class='mut'>(UTMify, 7 dias até 01/12)</span>", v: a => a.anuncio, f: a => `<div class="nome" title="${esc(a.anuncio)}">${esc(a.anuncio)}</div><span class="mut">${esc(a.conjunto)}</span>`, tot: x => `Resultados de ${x.length} anúncios`},
-    {t: "Veiculação", l: 1, v: a => situacao(a)[1], f: a => { const [k, t] = situacao(a), f2 = t === "Programado" ? falta(a.inicio) : ""; return `<span class="pill p-${k}">${t}</span>${f2 ? `<br><span class="mut">${f2}</span>` : ""}`; }},
+    {t: "Veiculação", l: 1, v: a => situacao(a)[1], f: a => {
+      const [k, t] = situacao(a);
+      const sub = t === "Programado" ? `início ${fmtBR(a.inicio)} · ${falta(a.inicio)}`
+        : t === "Preparando para veicular" ? `início ${fmtBR(a.inicio)} · 0 impressões hoje · o Meta leva até 12h`
+        : t === "Veiculando" ? `hoje: ${fmtN(a.hoje_impressoes)} impressões · ${fmt$(brl(a.hoje_gasto, a.moeda))}`
+        : a.inicio && t !== "Reprovado" ? `início ${fmtBR(a.inicio)}` : "";
+      return `<span class="pill p-${k}">${t}</span>${sub ? `<br><span class="mut">${sub}</span>` : ""}`; }},
+    {t: "Impressões hoje", v: a => a.hoje_impressoes ?? NaN, f: a => fmtN(a.hoje_impressoes), tot: x => fmtN(x.reduce((s2, a) => s2 + (a.hoje_impressoes || 0), 0))},
+    {t: "Gasto hoje", v: a => brl(a.hoje_gasto, a.moeda), f: a => a.hoje_gasto == null ? "–" : fmt$(brl(a.hoje_gasto, a.moeda)), tot: x => fmt$(x.reduce((s2, a) => s2 + brl(a.hoje_gasto, a.moeda), 0))},
     {t: "Orçamento", v: a => a.orcamento_dia == null ? -1 : brl(a.orcamento_dia, a.moeda), f: a => a.orcamento_dia != null ? `${din(a.orcamento_dia, a.moeda)}<br><span class="mut">diário</span>` : a.orcamento_total != null ? `${din(a.orcamento_total, a.moeda)}<br><span class="mut">total</span>` : "–"},
     {t: "Valor usado", v: a => a.gasto, f: a => fmt$(a.gasto), tot: x => fmt$(tot(x).gasto)},
   ].concat(KPI_COLS.map(m => ({t: m.t, k: 1, ref: m.ref, custo: m.custo, l: m.txt, v: a => m.v(a),
@@ -407,7 +421,7 @@ function anuncios() {
       const v = m.v(a); return m.k === "roas" && isFinite(v) ? `<span class="${v >= 1 ? "pos" : "neg"}">${m.f(v)}</span>` : m.f(v); }, tot: x => m.f(m.v(tot(x)))})));
   const el = document.getElementById("t-ads");
   if (el._n !== cols.length) { el._ord = null; el._n = cols.length; }
-  tabela(el, cols, lista, {i: 3, d: -1});
+  tabela(el, cols, lista, {i: 5, d: -1});
   ajustaRolagem();
 }
 
@@ -441,7 +455,9 @@ document.getElementById("met-pad").onclick = () => { escolhidas = PADRAO.slice()
 document.getElementById("met-tudo").onclick = () => { escolhidas = M.map(m => m.k); guarda.set("painel_cols", escolhidas); painelMetricas(); anuncios(); };
 
 // ---------- controles
-document.getElementById("meta").textContent = `Atualizado ${fmtD(D.gerado_em)} · ${D.contas.map(c => c.nome).join(", ")} · dados desde ${fmtDia(D.inicio)} · US$ 1 = R$ ${FX.toFixed(2)} · valores em R$`;
+const idadeMin = Math.round((Date.now() - new Date(D.gerado_em)) / 60000);
+if (idadeMin > 45) document.getElementById("alertas").insertAdjacentHTML("beforebegin", `<div class="alertas" style="border-color:var(--bad)"><span class="pill p-bad">dados velhos</span> Última atualização há ${idadeMin >= 120 ? Math.round(idadeMin / 60) + " horas" : idadeMin + " minutos"}. Recarregue a página em alguns minutos.</div>`);
+document.getElementById("meta").textContent = `Atualizado ${fmtD(D.gerado_em)} (há ${idadeMin} min) · ${D.contas.map(c => c.nome).join(", ")} · dados desde ${fmtDia(D.inicio)} · US$ 1 = R$ ${FX.toFixed(2)} · valores em R$`;
 for (const id of ["de", "ate"]) { const e = document.getElementById(id); e.min = D.inicio; e.max = D.hoje; }
 document.getElementById("de").value = D.inicio; document.getElementById("ate").value = D.hoje;
 function tudo() { topo(); alertas(); anuncios(); }
