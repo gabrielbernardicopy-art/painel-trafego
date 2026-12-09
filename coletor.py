@@ -312,6 +312,27 @@ def cotacao(cfg):
 
 
 # ---------------------------------------------------------------- coleta
+def ler_campanhas():
+    """Contas compartilhadas com outros produtos: só as campanhas listadas em campanhas.json."""
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "campanhas.json"), encoding="utf-8") as f:
+            return {k: [str(x) for x in v] for k, v in json.load(f).items() if not k.startswith("_")}
+    except (OSError, ValueError):
+        return {}
+
+
+SO_CAMP = ler_campanhas()
+
+
+def filtro_camp(c, extra=None):
+    """Parâmetro &filtering= que restringe às campanhas da lista (vazio se a conta entra inteira)."""
+    ids = SO_CAMP.get(c.get("account_id"))
+    regras = list(extra or [])
+    if ids:
+        regras.append({"field": "campaign.id", "operator": "IN", "value": ids})
+    return "&filtering=" + urllib.parse.quote(json.dumps(regras)) if regras else ""
+
+
 def coletar(cfg):
     meta = Meta(cfg["META_TOKEN"])
     agora = datetime.now(TZ_SP)
@@ -329,11 +350,11 @@ def coletar(cfg):
 
     faixa = urllib.parse.quote(json.dumps({"since": inicio, "until": hoje}))
     # métricas por anúncio e por dia, desde o início
-    por_ad = meta.lote([(c["id"], "%s/insights?level=ad&time_increment=1&time_range=%s&fields=%s&limit=500"
-                         % (c["id"], faixa, AD_FIELDS)) for c in contas])
+    por_ad = meta.lote([(c["id"], "%s/insights?level=ad&time_increment=1&time_range=%s&fields=%s&limit=500%s"
+                         % (c["id"], faixa, AD_FIELDS, filtro_camp(c))) for c in contas])
     # totais calculados pelo próprio Meta, por conta, para conferir a soma do painel
-    totais_meta = meta.lote([(c["id"], "%s/insights?time_range=%s&fields=spend,impressions,clicks,inline_link_clicks,actions"
-                              % (c["id"], faixa)) for c in contas])
+    totais_meta = meta.lote([(c["id"], "%s/insights?time_range=%s&fields=spend,impressions,clicks,inline_link_clicks,actions%s"
+                              % (c["id"], faixa, filtro_camp(c))) for c in contas])
     # cobranças, cartão e status, desde o início
     ativ = meta.lote([(c["id"], "%s/activities?fields=event_type,event_time,extra_data&since=%s&limit=500"
                        % (c["id"], inicio)) for c in contas])
@@ -341,14 +362,14 @@ def coletar(cfg):
     todos_ads = meta.lote([(c["id"], "%s/ads?fields=name,effective_status,configured_status,ad_review_feedback,"
                             "created_time,updated_time,creative{image_hash,effective_object_story_id,object_story_spec{link_data{image_hash}}},campaign{name,objective,effective_status,start_time,stop_time,"
                             "daily_budget,lifetime_budget,bid_strategy},adset{name,effective_status,start_time,"
-                            "end_time,daily_budget,lifetime_budget,bid_amount,optimization_goal}&limit=200&filtering=%s"
-                            % (c["id"], urllib.parse.quote(json.dumps([{"field": "created_time", "operator": "GREATER_THAN",
-                                "value": int(datetime.strptime(inicio, "%Y-%m-%d").replace(tzinfo=TZ_SP).timestamp()) - 86400}]))))
+                            "end_time,daily_budget,lifetime_budget,bid_amount,optimization_goal}&limit=200%s"
+                            % (c["id"], filtro_camp(c, [{"field": "created_time", "operator": "GREATER_THAN",
+                                "value": int(datetime.strptime(inicio, "%Y-%m-%d").replace(tzinfo=TZ_SP).timestamp()) - 86400}])))
                            for c in contas])
 
     # impressões e gasto de HOJE por anúncio (dia no fuso da conta)
-    hoje_ads = meta.lote([(c["id"], "%s/insights?date_preset=today&level=ad&fields=ad_id,impressions,spend&limit=500"
-                           % c["id"]) for c in contas])
+    hoje_ads = meta.lote([(c["id"], "%s/insights?date_preset=today&level=ad&fields=ad_id,impressions,spend&limit=500%s"
+                           % (c["id"], filtro_camp(c))) for c in contas])
     hoje_por_ad = {}
     for v in hoje_ads.values():
         for l in (v if isinstance(v, list) else []):
