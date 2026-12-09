@@ -1,0 +1,12 @@
+name = "painel-trafego-hubla"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[[kv_namespaces]]
+binding = "VENDAS"
+id = "ac4d2dd08ffc44c99f05101bf76ad308"
+
+[vars]
+# produtos da Aline na Hubla (id ou nome), separados por vírgula
+PRODUTOS = "Q6eYfx31JQkv6n8OSnjP,MnpHhW7ACXOfPrUsq5KS,Mentoria Linda de Verdade,Protocolo Magra de Verdade"
