@@ -49,6 +49,8 @@
   #rola-topo{overflow-x:scroll;overflow-y:hidden;height:16px;background:var(--card);border:1px solid var(--ln);border-bottom:0;border-radius:10px 10px 0 0}
   #rola-topo div{height:1px}
   .setas button{min-width:38px}
+  .abas{margin:16px 0 4px}.abas button{font-size:15px;padding:8px 16px}
+  tr.quase td{opacity:.55}
   tbody tr:hover td{background:color-mix(in srgb,var(--acc) 6%,var(--card))}
   tbody tr:hover td.k{background:color-mix(in srgb,var(--kpi) 14%,var(--card))}
   tfoot td{font-weight:700;position:sticky;bottom:0;background:var(--card)}
@@ -90,6 +92,13 @@
   <div class="hero" id="hero"></div>
   <div class="alertas" id="alertas"></div>
 
+  <div class="seg abas" id="abas"><button data-a="ads" class="on">Anúncios</button><button data-a="cem">100% aprovados</button></div>
+  <div id="aba-cem" style="display:none">
+    <h2>100% aprovados <span class="mut" id="cem-resumo"></span></h2>
+    <p class="ajuda" style="margin-top:0">Anúncios que estão em todas as contas e nunca foram reprovados em nenhuma. As métricas somam as contas no período escolhido. Os que ainda têm alguma conta pendente (em análise ou sem forma de pagamento) aparecem embaixo, em cinza.</p>
+    <div class="wrap"><table id="t-cem"></table></div>
+  </div>
+  <div id="aba-ads">
   <h2>Anúncios <span class="mut" id="ads-resumo"></span></h2>
   <div class="bar">
     <select id="f-conta"><option value="">Todas as contas</option></select>
@@ -117,6 +126,7 @@
   <div id="rola-topo"><div></div></div>
   <div class="wrap" id="wrap-ads"><table id="t-ads"></table></div>
   <p class="ajuda">Colunas em roxo = métricas de corte, com as metas do relatório de criativos da Aline (UTMify, 7 dias até 01/12): <b>Priorizar</b> = 3+ vendas, CPA &lt; R$ 70 e custo por IC &lt; R$ 30 · <b>Excluir</b> = gasto &gt; R$ 90, zero vendas e custo por IC acima de R$ 30 · <b>CPA acima de R$ 70</b> · <b>Retestar</b> = 1–2 vendas com CPA dentro da meta. Verde = dentro da meta, vermelho = fora. A linha amarela no topo da tabela é a média do relatório (todos os criativos, 7 dias até 01/12), só para comparar. Vendas, CPA e conversão do checkout por anúncio vêm do pixel do Meta; no topo, as vendas vêm da Hubla (tempo real). Hook rate = visualizações de 3s ÷ impressões. Hold rate = ThruPlay ÷ visualizações de 3s. Connect rate = vis. da página ÷ cliques no link. Clique numa coluna para ordenar.</p>
+  </div>
 </main>
 
 <script>
@@ -472,7 +482,48 @@ if (idadeMin > 45) document.getElementById("alertas").insertAdjacentHTML("before
 document.getElementById("meta").textContent = `Atualizado ${fmtD(D.gerado_em)} (há ${idadeMin} min) · ${D.contas.map(c => c.nome).join(", ")} · dados desde ${fmtDia(D.inicio)} · US$ 1 = R$ ${FX.toFixed(2)} · valores em R$`;
 for (const id of ["de", "ate"]) { const e = document.getElementById(id); e.min = D.inicio; e.max = D.hoje; }
 document.getElementById("de").value = D.inicio; document.getElementById("ate").value = D.hoje;
-function tudo() { topo(); alertas(); anuncios(); }
+// ---------- aba "100% aprovados": aprovado em todas as contas, nunca reprovado em nenhuma
+const chaveAd = nome => { const m = String(nome || "").match(/C\d+-HK\d+-\d+/i); return m ? m[0].toUpperCase() : nome; };
+function cem() {
+  const contas = D.contas.map(c => c.nome), por = {};
+  for (const a of D.anuncios || []) (por[chaveAd(a.anuncio)] ||= []).push(a);
+  const ls = linhasFiltradas(), porAd = {};
+  for (const r of ls) (porAd[r.anuncio_id] ||= []).push(r);
+  const grupos = [];
+  for (const [k, ads] of Object.entries(por)) {
+    const reprov = ads.some(a => situacao(a)[1] === "Reprovado");
+    const emTodas = contas.every(c => ads.some(a => a.conta === c));
+    if (reprov || !emTodas) continue;
+    const okN = ads.filter(a => situacao(a)[2] === "ok").length;
+    const rows = ads.flatMap(a => porAd[a.id] || []);
+    grupos.push({k, ads, nome: ads[0].anuncio, completo: okN === ads.length, okN, ...agrega(rows), _rows: rows});
+  }
+  const comp = grupos.filter(g => g.completo).length;
+  document.getElementById("cem-resumo").innerHTML = `<span class="pill p-ok">${comp} aprovados em todas as ${contas.length} contas</span>${grupos.length > comp ? ` <span class="pill p-warn">${grupos.length - comp} pendentes</span>` : ""}`;
+  const tot = x => agrega(x.flatMap(g => g._rows));
+  const cols = [
+    {t: "Anúncio", l: 1, v: g => (g.completo ? "0" : "1") + g.nome, f: g => `<b>${esc(g.nome)}</b>`, tot: x => `${x.length} anúncios`},
+    {t: "Aprovação", v: g => g.okN, f: g => g.completo ? `<span class="pill p-ok">${g.okN}/${g.ads.length} · 100%</span>` : `<span class="pill p-warn">${g.okN}/${g.ads.length}</span>`},
+  ].concat(contas.map(c => ({t: esc(c.replace("CA - TESTE ", "")), l: 1, v: g => situacao(g.ads.find(a => a.conta === c))[1],
+      f: g => { const a = g.ads.find(x => x.conta === c), [k2, t2] = situacao(a); return `<span class="pill p-${k2}">${t2}</span>`; }})))
+   .concat([
+    {t: "Valor usado", v: g => g.gasto, f: g => fmt$(g.gasto), tot: x => fmt$(tot(x).gasto)},
+  ]).concat(KPI_COLS.filter(m => m.k !== "decisao").map(m => ({t: m.t, k: 1, custo: m.custo, v: g => m.v(g),
+      f: g => { const v = m.v(g), c2 = m.cor ? m.cor(v) : ""; return c2 ? `<span class="${c2}">${m.f(v)}</span>` : m.f(v); }, tot: x => m.f(m.v(tot(x)))})))
+   .concat(["impressoes", "cpm", "cpc", "ctr", "connect", "ic", "hook"].map(k => M.find(m => m.k === k)).filter(Boolean)
+      .map(m => ({t: m.t, v: g => m.v(g), f: g => m.f(m.v(g)), tot: x => m.f(m.v(tot(x)))})));
+  const el = document.getElementById("t-cem");
+  tabela(el, cols, grupos, {i: 0, d: 1});
+  el.querySelectorAll("tbody tr").forEach((tr, i) => { if (tr.cells[1] && /p-warn/.test(tr.cells[1].innerHTML)) tr.classList.add("quase"); });
+}
+document.getElementById("abas").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  document.querySelectorAll("#abas button").forEach(x => x.classList.toggle("on", x === b));
+  document.getElementById("aba-ads").style.display = b.dataset.a === "ads" ? "" : "none";
+  document.getElementById("aba-cem").style.display = b.dataset.a === "cem" ? "" : "none";
+  if (b.dataset.a === "cem") cem(); else ajustaRolagem();
+});
+function tudo() { topo(); alertas(); anuncios(); if (document.getElementById("aba-cem").style.display !== "none") cem(); }
 const seg = (id, attr, fn) => document.getElementById(id).addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
   document.querySelectorAll(`#${id} button`).forEach(x => x.classList.toggle("on", x === b)); fn(b.dataset[attr]);
