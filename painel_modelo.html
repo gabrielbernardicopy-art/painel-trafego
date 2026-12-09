@@ -20,6 +20,12 @@
   .seg button.on{background:var(--accb);color:var(--acc);font-weight:600}
   input,select,button.b{font:inherit;padding:5px 8px;border:1px solid var(--ln);border-radius:6px;background:var(--card);color:var(--tx)}
   button.b{cursor:pointer}
+  .hero{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin:10px 0 8px}
+  .hero div{background:var(--card);border:2px solid var(--acc);border-radius:14px;padding:14px 18px}
+  .hero span{display:block;font-size:13px;font-weight:700;letter-spacing:.06em;color:var(--mut)}
+  .hero b{display:block;font-size:46px;line-height:1.1;margin:4px 0;font-variant-numeric:tabular-nums}
+  .hero small{display:block;font-size:13px;color:var(--mut);font-variant-numeric:tabular-nums}
+  @media (max-width:600px){.hero b{font-size:38px}}
   .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:8px 0 12px}
   .card{background:var(--card);border:1px solid var(--ln);border-radius:10px;padding:9px 11px}
   .card b{display:block;font-size:19px;font-variant-numeric:tabular-nums}
@@ -65,6 +71,7 @@
     <span class="mut" id="per-txt"></span>
   </div>
 
+  <div class="hero" id="hero"></div>
   <div class="cards" id="cards"></div>
   <div class="alertas" id="alertas"></div>
 
@@ -219,7 +226,12 @@ function tabela(id, cols, linhas, total, ordPadrao) {
 // ---------- topo: cartões e alertas
 function topo(ls) {
   const a = agrega(ls);
-  const cards = [["Valor gasto", fmt$(a.gasto)], ["Conversões", fmtN(a.compras)], ["CPA", fmt$(dv(a.gasto, a.compras))], ["ROAS", fmtX(dv(a.receita, a.gasto))],
+  const n = v => fmtN(v);
+  document.getElementById("hero").innerHTML = `
+    <div><span>VENDAS</span><b>${n(a.compras)}</b><small>compras no pixel · receita ${fmt$(a.receita)}</small></div>
+    <div><span>CPA</span><b>${fmt$(dv(a.gasto, a.compras))}</b><small>${fmt$(a.gasto)} gastos ÷ ${n(a.compras)} vendas</small></div>
+    <div><span>CONVERSÃO DO CHECKOUT</span><b>${fmtP(dv(a.compras, a.ic))}</b><small>${n(a.compras)} vendas ÷ ${n(a.ic)} checkouts iniciados</small></div>`;
+  const cards = [["Valor gasto", fmt$(a.gasto)], ["ROAS", fmtX(dv(a.receita, a.gasto))],
     ["Initiate checkout", fmtN(a.ic)], ["Custo por IC", fmt$(dv(a.gasto, a.ic))], ["CPC (link)", fmt$(dv(a.gasto, a.cliques_link))],
     ["CPM", fmt$(dv(a.gasto, a.impressoes) * 1000)], ["CTR (link)", fmtP(dv(a.cliques_link, a.impressoes))], ["Connect rate", fmtP(dv(a.lpv, a.cliques_link))], ["Hook rate", fmtP(dv(a.video_3s, a.impressoes))]];
   document.getElementById("cards").innerHTML = cards.map(([t, v]) => `<div class="card"><b>${v}</b><span>${t}</span></div>`).join("");
