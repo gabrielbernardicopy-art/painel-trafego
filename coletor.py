@@ -243,15 +243,15 @@ def vturb(cfg, inicio, hoje, erros):
         with urllib.request.urlopen(req, timeout=60) as r:
             return json.loads(r.read().decode("utf-8"))
     try:
-        players = chama("/players/list", params={"start_date": "2025-01-01", "timezone": "America/Sao_Paulo"})
+        players = chama("/players/list", params={"start_date": "2025-01-01 00:00:00", "end_date": hoje + " 23:59:59", "timezone": "America/Sao_Paulo"})
         alvo = (cfg.get("VTURB_PLAYER") or "").strip().lower()
         p = next((x for x in players if alvo and (x.get("id", "").lower() == alvo or alvo in x.get("name", "").lower())), None)
         if not p:
             erros.append({"conta": "VTurb", "onde": "player", "erro": "defina VTURB_PLAYER (id ou parte do nome). Players: "
                           + "; ".join(x.get("name", "") for x in players[:15])})
             return {"players": [{"id": x.get("id"), "nome": x.get("name")} for x in players]}
-        dias = chama("/sessions/stats_by_day", {"player_id": p["id"], "start_date": inicio, "end_date": hoje + " 23:59:59",
-                                                 "timezone": "America/Sao_Paulo"})
+        dias = chama("/sessions/stats_by_day", {"player_id": p["id"], "start_date": inicio + " 00:00:00", "end_date": hoje + " 23:59:59",
+                                                 "timezone": "America/Sao_Paulo", "pitch_time": p.get("pitch_time"), "video_duration": p.get("duration")})
         return {"player": p.get("name"), "pitch_seg": p.get("pitch_time"), "duracao": p.get("duration"), "dias": [{
             "data": str(d.get("date_key", ""))[:10],
             "views": num(d.get("total_viewed_session_uniq") or d.get("total_viewed")),
