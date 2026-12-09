@@ -92,9 +92,6 @@
 
   <h2>Anúncios <span class="mut" id="ads-resumo"></span></h2>
   <div class="bar">
-    <div class="seg" id="f-st">
-      <button data-f="" class="on">Todos</button><button data-f="ok">Aprovados</button><button data-f="bad">Reprovados</button><button data-f="rev">Em análise</button><button data-f="pause">Pausados</button>
-    </div>
     <input id="busca" placeholder="Filtrar por nome" size="22">
     <button class="b" id="bt-met">Escolher métricas</button>
     <span class="setas"><button class="b" id="esq" title="Rolar para a esquerda">◀</button> <button class="b" id="dir" title="Rolar para a direita (mais métricas)">▶</button></span>
@@ -361,6 +358,7 @@ function tabela(el, cols, linhas, ordPadrao) {
   const desenha = () => {
     const ord = el._ord, c = cols[ord.i];
     const ls = linhas.slice().sort((p, q) => {
+      if (!!p._reprov !== !!q._reprov) return p._reprov ? 1 : -1;  // reprovados sempre no fim
       const x = c.v(p), y = c.v(q);
       if (typeof x === "number" || typeof y === "number") {
         const fx = isFinite(x), fy = isFinite(y);
@@ -371,7 +369,7 @@ function tabela(el, cols, linhas, ordPadrao) {
     });
     const cls = c2 => [c2.l ? "l" : "", c2.k ? "k" : "", c2.fix ? "fix" : ""].join(" ");
     el.innerHTML = `<thead><tr>${cols.map((c2, i) => `<th class="${cls(c2)}" data-i="${i}">${c2.t}${ord.i === i ? (ord.d > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}</tr>${cols.some(c2 => c2.ref) ? `<tr class="ref">${cols.map(c2 => `<td class="${cls(c2)}">${c2.ref ? c2.ref() : ""}</td>`).join("")}</tr>` : ""}</thead>
-      <tbody>${ls.map(r => `<tr>${cols.map(c2 => `<td class="${cls(c2)}">${c2.f(r)}</td>`).join("")}</tr>`).join("") || `<tr><td class="l" colspan="${cols.length}">Nenhum anúncio.</td></tr>`}</tbody>
+      <tbody>${ls.map(r => `<tr>${cols.map((c2, i) => `<td class="${cls(c2)}">${r._reprov ? (i === 0 ? `<div class="nome">${esc(r.anuncio)}</div>` : i === 1 ? c2.f(r) : "") : c2.f(r)}</td>`).join("")}</tr>`).join("") || `<tr><td class="l" colspan="${cols.length}">Nenhum anúncio.</td></tr>`}</tbody>
       <tfoot><tr>${cols.map(c2 => `<td class="${cls(c2)}">${c2.tot ? c2.tot(ls) : ""}</td>`).join("")}</tr></tfoot>`;
     el.querySelectorAll("th").forEach(th => th.onclick = () => {
       const i = +th.dataset.i;
@@ -393,6 +391,7 @@ function anuncios() {
   const cont = {ok: 0, bad: 0, rev: 0, pause: 0}; base.forEach(a => cont[situacao(a)[2]]++);
   document.getElementById("ads-resumo").innerHTML = `<span class="pill p-ok">${cont.ok} aprovados</span> <span class="pill p-bad">${cont.bad} reprovados</span> <span class="pill p-warn">${cont.rev} em análise</span> <span class="pill p-warn">${cont.pause} desativados</span>`;
   const q = st.busca.toLowerCase();
+  base.forEach(a => a._reprov = situacao(a)[1] === "Reprovado");
   const lista = base.filter(a => (!st.filtro || situacao(a)[2] === st.filtro) && (!q || [a.anuncio, a.campanha, a.conjunto].join(" ").toLowerCase().includes(q)));
   const tot = ls2 => agrega(ls2.flatMap(a => a._rows));
   const din = (v, m) => v == null ? "–" : fmt$(brl(v, m));
@@ -451,7 +450,6 @@ const seg = (id, attr, fn) => document.getElementById(id).addEventListener("clic
   document.querySelectorAll(`#${id} button`).forEach(x => x.classList.toggle("on", x === b)); fn(b.dataset[attr]);
 });
 seg("per", "p", p => { st.per = p; document.getElementById("custom").style.display = p === "custom" ? "" : "none"; tudo(); });
-seg("f-st", "f", f => { st.filtro = f; anuncios(); });
 document.getElementById("de").oninput = e => { st.de = e.target.value; tudo(); };
 document.getElementById("ate").oninput = e => { st.ate = e.target.value; tudo(); };
 document.getElementById("busca").oninput = e => { st.busca = e.target.value; anuncios(); };
