@@ -321,13 +321,13 @@ function classe(t) {
 const deAnuncio = v => /^fb/i.test(((v.utm || {}).utm_source || "").trim());
 function hublaPeriodo() {
   if (!HUBLA) return null;
-  const [a, b] = faixa(), vistos = new Set(), r = {vendas: 0, vendas_ads: 0, receita: 0, reembolsos: 0, chargebacks: 0};
+  const [a, b] = faixa(), vistos = new Set(), r = {vendas: 0, vendas_ads: 0, receita: 0, receita_ads: 0, receita_fora: 0, reembolsos: 0, reemb_valor: 0, chargebacks: 0};
   for (const v of HUBLA) {
     const k = classe(v.tipo), d = diaSP(v.recebido);
     if (!k || d < a || d > b || vistos.has(k + v.id)) continue;
     vistos.add(k + v.id);
-    if (k === "venda") { r.vendas++; r.receita += v.valor || 0; if (deAnuncio(v)) r.vendas_ads++; }
-    else if (k === "reembolso") { r.reembolsos++; r.receita -= v.valor || 0; }
+    if (k === "venda") { r.vendas++; r.receita += v.valor || 0; if (deAnuncio(v)) { r.vendas_ads++; r.receita_ads += v.valor || 0; } else r.receita_fora += v.valor || 0; }
+    else if (k === "reembolso") { r.reembolsos++; r.reemb_valor += v.valor || 0; r.receita -= v.valor || 0; }
     else { r.chargebacks++; r.receita -= v.valor || 0; }
   }
   return r;
@@ -351,19 +351,24 @@ function vturbPeriodo() {
 function topo() {
   const a = agrega(linhasVenda()), n = fmtN, h = hublaPeriodo(), vt = vturbPeriodo();
   const eng = agrega(linhasFiltradas().filter(ENG));
-  const vendas = h ? h.vendas : a.compras;
-  const fonte = h ? `Hubla (tempo real) · pixel: ${n(a.compras)}` : "pixel do Meta";
-  const receita = h ? h.receita : a.receita;
-  const vendasCk = h ? h.vendas_ads : a.compras;
+  // vendas = só as que vieram de anúncio (UTM FB na Hubla); sem Hubla, cai no pixel
+  const vendas = h ? h.vendas_ads : a.compras;
+  const fora = h ? h.vendas - h.vendas_ads : 0;
+  const fonte = h ? `Hubla, só vendas dos anúncios · pixel: ${n(a.compras)}${fora ? ` · fora ${n(fora)} venda(s) sem UTM de anúncio (${fmt$(h.receita_fora)})` : ""}` : "pixel do Meta";
+  const valor = h ? h.receita_ads : a.receita;
+  const roas = dv(valor, a.gasto);
+  const vendasCk = vendas;
   const vsl = vt ? [
     `<div><span>RETENÇÃO PRO PITCH</span><b>${fmtP(dv(vt.pitch, vt.plays))}</b><small>${n(vt.pitch)} chegaram ao pitch ÷ ${n(vt.plays)} plays (VTurb)</small></div>`,
-    `<div><span>CONVERSÃO DA VSL</span><b>${fmtP(dv(vendas, vt.plays))}</b><small>${n(vendas)} vendas ÷ ${n(vt.plays)} plays (VTurb)</small></div>`]
+    `<div><span>CONVERSÃO DA VSL</span><b>${fmtP(dv(vendas, vt.plays))}</b><small>${n(vendas)} vendas dos anúncios ÷ ${n(vt.plays)} plays (VTurb)</small></div>`]
     : [`<div><span>RETENÇÃO PRO PITCH</span><b>–</b><small>aguardando conexão com o VTurb</small></div>`,
        `<div><span>CONVERSÃO DA VSL</span><b>–</b><small>aguardando conexão com o VTurb</small></div>`];
   document.getElementById("hero").innerHTML = `
-    <div><span>VENDAS</span><b>${n(vendas)}</b><small>${fonte} · receita ${fmt$(receita)}${h && h.reembolsos ? ` · ${h.reembolsos} reembolso(s)` : ""}${h && h.chargebacks ? ` · ${h.chargebacks} chargeback(s)` : ""}</small></div>
-    <div><span>CPA · meta &lt; R$ ${METAS.cpa}</span><b class="${cor(dv(a.gasto, vendas), METAS.cpa)}">${fmt$(dv(a.gasto, vendas))}</b><small>${fmt$(a.gasto)} gastos ÷ ${n(vendas)} vendas · média do relatório: ${fmt$(MEDIA.cpa)}${eng.gasto > 0 || eng.interacoes > 0 ? ` · fora do CPA: aquecimento (engajamento) ${fmt$(eng.gasto)}, ${n(eng.interacoes)} interações` : ""}</small></div>
-    <div><span>CONVERSÃO DO CHECKOUT</span><b>${fmtP(dv(vendasCk, a.ic))}</b><small>${n(vendasCk)} vendas dos anúncios ÷ ${n(a.ic)} checkouts iniciados${h && h.vendas > vendasCk ? ` (fora ${n(h.vendas - vendasCk)} venda(s) sem UTM de anúncio)` : ""} · custo por IC ${fmt$(dv(a.gasto, a.ic))} (meta &lt; R$ ${METAS.custo_ic})</small></div>
+    <div><span>VENDAS</span><b>${n(vendas)}</b><small>${fonte}</small></div>
+    <div><span>VALOR DAS VENDAS</span><b>${fmt$(valor)}</b><small>vendas dos anúncios, valor bruto${h && h.reembolsos ? ` · ${h.reembolsos} reembolso(s) no período: −${fmt$(h.reemb_valor)}` : ""}${h && h.chargebacks ? ` · ${h.chargebacks} chargeback(s)` : ""}</small></div>
+    <div><span>ROAS</span><b class="${cor(roas, 1, false)}">${isFinite(roas) ? roas.toLocaleString("pt-BR", {minimumFractionDigits: 2, maximumFractionDigits: 2}) + "x" : "–"}</b><small>${fmt$(valor)} ÷ ${fmt$(a.gasto)} gastos nas campanhas de venda${eng.gasto > 0 ? ` · com aquecimento: ${dv(valor, a.gasto + eng.gasto).toLocaleString("pt-BR", {minimumFractionDigits: 2, maximumFractionDigits: 2})}x` : ""}</small></div>
+    <div><span>CPA · meta &lt; R$ ${METAS.cpa}</span><b class="${cor(dv(a.gasto, vendas), METAS.cpa)}">${fmt$(dv(a.gasto, vendas))}</b><small>${fmt$(a.gasto)} gastos ÷ ${n(vendas)} vendas dos anúncios · média do relatório: ${fmt$(MEDIA.cpa)}${eng.gasto > 0 || eng.interacoes > 0 ? ` · fora do CPA: aquecimento (engajamento) ${fmt$(eng.gasto)}, ${n(eng.interacoes)} interações` : ""}</small></div>
+    <div><span>CONVERSÃO DO CHECKOUT</span><b>${fmtP(dv(vendasCk, a.ic))}</b><small>${n(vendasCk)} vendas dos anúncios ÷ ${n(a.ic)} checkouts iniciados · custo por IC ${fmt$(dv(a.gasto, a.ic))} (meta &lt; R$ ${METAS.custo_ic})</small></div>
     ${vsl.join("")}`;
   const [x, y] = faixa();
   document.getElementById("per-txt").textContent = x === y ? fmtDia(x) : `${fmtDia(x)} a ${fmtDia(y)}`;
