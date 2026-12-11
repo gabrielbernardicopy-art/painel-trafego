@@ -64,7 +64,9 @@ function faixa() {
 }
 const ehVenda = t => /invoice\.payment_succeeded|payment_succeeded|\.paid$|approved/i.test(t || "");
 const deAnuncio = v => /^fb/i.test(((v.utm || {}).utm_source || "").trim());
+// sem Hubla (fora do ar), usa as compras do pixel do Meta
 function vendasPorDia() {
+  if (HUBLA === null) return D.pixel_dia || {};
   const r = {}, vistos = new Set();
   for (const v of HUBLA || []) {
     if (!ehVenda(v.tipo) || !deAnuncio(v) || vistos.has(v.id)) continue;
@@ -86,7 +88,7 @@ function render() {
   }
   const t = rows.reduce((s, r) => ({g: s.g + r.g, n: s.n + r.n, fat: s.fat + r.fat}), {g: 0, n: 0, fat: 0});
   const roas = t.g ? t.fat / t.g : NaN, lucro = t.fat - t.g;
-  const semHubla = HUBLA === null ? " · vendas ainda carregando" : "";
+  const semHubla = HUBLA === null ? " · vendas pelo pixel do Meta (Hubla fora do ar agora)" : "";
   document.getElementById("per-txt").textContent = (a === b ? dia(a) : `${dia(a)} a ${dia(b)}`) +
     (a < D.inicio ? ` · os dados começam em ${dia(D.inicio)}` : "") + semHubla;
   document.getElementById("hero").innerHTML = `

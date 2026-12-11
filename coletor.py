@@ -541,12 +541,15 @@ def gerar_html(dados, destino=None):
         json.dump(dados, f, ensure_ascii=False, indent=1)
     # versão do expert: só gasto por dia (sem nomes de anúncio, conta ou campanha)
     fx = dados.get("cotacao_usd_brl") or 5.4
-    gasto_dia = {}
+    gasto_dia, pixel_dia = {}, {}
     for r in dados.get("linhas", []):
-        g = (r.get("gasto") or 0) * (fx if r.get("moeda") == "USD" else 1)
-        gasto_dia[r["data"]] = round(gasto_dia.get(r["data"], 0) + g, 2)
+        m = fx if r.get("moeda") == "USD" else 1
+        gasto_dia[r["data"]] = round(gasto_dia.get(r["data"], 0) + (r.get("gasto") or 0) * m, 2)
+        p = pixel_dia.setdefault(r["data"], {"n": 0, "valor": 0})
+        p["n"] += r.get("compras") or 0
+        p["valor"] = round(p["valor"] + (r.get("receita") or 0) * m, 2)
     exp = {"gerado_em": dados["gerado_em"], "inicio": dados["inicio"], "hoje": dados["hoje"],
-           "cotacao_usd_brl": fx, "gasto_dia": gasto_dia}
+           "cotacao_usd_brl": fx, "gasto_dia": gasto_dia, "pixel_dia": pixel_dia}
     with open(os.path.join(PASTA, "expert_modelo.html"), encoding="utf-8") as f:
         modelo_exp = f.read()
     with open(os.path.join(destino, "expert.html"), "w", encoding="utf-8") as f:
