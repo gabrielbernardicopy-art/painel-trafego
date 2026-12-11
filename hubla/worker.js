@@ -70,8 +70,42 @@ function doPainel(v, env) {
   return lista.some(p => p === id || (p.length > 5 && nome.includes(p)));
 }
 
+// Cota grátis do KV: 1.000 listagens/dia. Por isso:
+// 1) cada venda vai com um resumo no "metadata" da chave, e a listagem já traz tudo, sem ler chave por chave;
+// 2) a lista fica 2 min em cache, então no máximo ~720 listagens/dia, com qualquer número de abas abertas.
+const CACHE_SEG = 120;
+function meta(v) {
+  const m = {...v, utm: {...v.utm}};
+  for (const lim of [300, 120, 60, 30]) {
+    for (const k in m.utm) m.utm[k] = String(m.utm[k]).slice(0, lim);
+    if (JSON.stringify(m).length <= 1000) return m;
+  }
+  return undefined; // grande demais: a leitura cai na chave inteira
+}
+async function listaCache(env, ctx) {
+  const cache = caches.default, chave = new Request("https://cache.interno/vendas-todas");
+  const hit = await cache.match(chave);
+  if (hit) return hit.json();
+  const out = [];
+  let cursor;
+  do {
+    const pag = await env.VENDAS.list({prefix: "v:", cursor});
+    for (const k of pag.keys) {
+      let v = k.metadata;
+      if (!v) { // venda antiga, sem resumo: lê uma vez e regrava com o resumo
+        v = await env.VENDAS.get(k.name, "json");
+        if (v) { const m = meta(v); if (m) ctx.waitUntil(env.VENDAS.put(k.name, JSON.stringify(v), {metadata: m})); }
+      }
+      if (v) out.push(v);
+    }
+    cursor = pag.list_complete ? null : pag.cursor;
+  } while (cursor);
+  ctx.waitUntil(cache.put(chave, new Response(JSON.stringify(out), {headers: {"cache-control": "max-age=" + CACHE_SEG}})));
+  return out;
+}
+
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
     if (req.method === "OPTIONS") return new Response(null, {headers: cors(req)});
 
@@ -90,7 +124,7 @@ export default {
       const agora = new Date().toISOString();
       const v = {...resumir(body), recebido: agora,
         teste: /true|1/i.test(req.headers.get("x-hubla-sandbox") || "") || /tester|sandbox/i.test(JSON.stringify(body).slice(0, 5000))};
-      await env.VENDAS.put(`v:${agora}:${v.id}:${v.tipo}`, JSON.stringify(v));
+      await env.VENDAS.put(`v:${agora}:${v.id}:${v.tipo}`, JSON.stringify(v), {metadata: meta(v)});
       // cópia completa só para ajustar a leitura; some em 7 dias e nunca sai pelo GET
       await env.VENDAS.put(`bruto:${agora}:${v.id}`, JSON.stringify(body).slice(0, 20000), {expirationTtl: 604800});
       return new Response("ok", {status: 200});
@@ -98,17 +132,9 @@ export default {
 
     if (req.method === "GET" && url.pathname === "/vendas") {
       const desde = (url.searchParams.get("desde") || "2026-12-08").slice(0, 10);
-      const out = [];
-      let cursor;
-      do {
-        const pag = await env.VENDAS.list({prefix: "v:", cursor});
-        for (const k of pag.keys) {
-          if (k.name.slice(2, 12) < desde) continue;
-          const v = await env.VENDAS.get(k.name, "json");
-          if (v && doPainel(v, env) && (!v.teste || url.searchParams.get("testes") === "1")) out.push(v);
-        }
-        cursor = pag.list_complete ? null : pag.cursor;
-      } while (cursor);
+      const testes = url.searchParams.get("testes") === "1";
+      const todas = await listaCache(env, ctx);
+      const out = todas.filter(v => v.recebido.slice(0, 10) >= desde && doPainel(v, env) && (!v.teste || testes));
       return new Response(JSON.stringify({vendas: out}), {headers: cors(req)});
     }
 

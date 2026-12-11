@@ -44,6 +44,7 @@ jobs:
         run: |
           mkdir -p site
           cp dist/painel.html site/index.html
+          mkdir -p site/expert && cp dist/expert.html site/expert/index.html
           touch site/.nojekyll
           printf 'User-agent: *\nDisallow: /\n' > site/robots.txt
       - uses: actions/upload-pages-artifact@v3

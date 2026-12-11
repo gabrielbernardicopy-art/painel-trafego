@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Resultados · Aline</title>
+<style>
+  :root{--bg:#f6f7f9;--card:#fff;--tx:#16181d;--mut:#6b7280;--ln:#e5e7eb;--ok:#15803d;--bad:#b91c1c;--acc:#1d4ed8;--accb:#dbe4ff;--kpi:#6d28d9;--kpib:#f3efff}
+  @media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#171a21;--tx:#e8eaee;--mut:#9aa1ad;--ln:#2a2f3a;--ok:#4ade80;--bad:#f87171;--acc:#7aa2ff;--accb:#1c2747;--kpi:#c4b5fd;--kpib:#231a3d}}
+  *{box-sizing:border-box}
+  body{margin:0;font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--tx)}
+  main{max-width:1100px;margin:0 auto;padding:18px 16px 40px}
+  h1{font-size:21px;margin:0 0 2px}
+  .mut{color:var(--mut);font-size:12px}
+  .seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--ln);border-radius:10px;overflow:hidden;background:var(--card);margin:14px 0 6px}
+  .seg button{border:0;background:none;padding:9px 14px;font:inherit;color:var(--mut);cursor:pointer}
+  .seg button.on{background:var(--accb);color:var(--acc);font-weight:600}
+  .hero{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin:10px 0 18px}
+  .hero div{background:var(--kpib);border:2px solid var(--kpi);border-radius:14px;padding:14px 16px}
+  .hero span{display:block;font-size:12px;font-weight:800;letter-spacing:.06em;color:var(--kpi)}
+  .hero b{display:block;font-size:34px;line-height:1.15;margin:4px 0;font-variant-numeric:tabular-nums}
+  .hero small{display:block;font-size:12px;color:var(--mut)}
+  .pos{color:var(--ok)}.neg{color:var(--bad)}
+  .wrap{overflow:auto;background:var(--card);border:1px solid var(--ln);border-radius:10px}
+  table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+  th,td{padding:8px 12px;border-bottom:1px solid var(--ln);text-align:right;white-space:nowrap}
+  th{font-size:12px;color:var(--mut)} td.l,th.l{text-align:left}
+  tfoot td{font-weight:700}
+  .nota{margin-top:14px;font-size:12px;color:var(--mut)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Resultados · Aline</h1>
+  <div class="mut" id="meta"></div>
+  <div class="seg" id="per">
+    <button data-p="hoje">Hoje</button><button data-p="ontem">Ontem</button><button data-p="7d">Últimos 7 dias</button><button data-p="mes" class="on">Este mês</button><button data-p="mespass">Mês passado</button>
+  </div>
+  <div class="mut" id="per-txt"></div>
+  <div class="hero" id="hero"></div>
+  <div class="wrap"><table><thead><tr><th class="l">Dia</th><th>Valor gasto</th><th>Vendas</th><th>Valor faturado</th><th>ROAS</th><th>Lucro</th></tr></thead><tbody id="dias"></tbody><tfoot id="tot"></tfoot></table></div>
+  <p class="nota">Valor gasto = investimento em anúncios do Meta (todas as campanhas da oferta, aquecimento incluso; dólar convertido a R$ <span id="fx"></span>). Vendas e valor faturado = vendas aprovadas na Hubla que vieram dos anúncios, valor bruto. ROAS = faturado ÷ gasto. Lucro = faturado − gasto, antes de taxas da Hubla, impostos e reembolsos.</p>
+</main>
+<script>
+const D = /*__DADOS__*/null;
+const HUBLA_URL = "https://painel-trafego-hubla.hubla.workers.dev/vendas";
+let HUBLA = null, PER = "mes";
+const brl = v => !isFinite(v) ? "–" : v.toLocaleString("pt-BR", {style: "currency", currency: "BRL"});
+const num = v => !isFinite(v) ? "–" : Math.round(v).toLocaleString("pt-BR");
+const rx = v => !isFinite(v) ? "–" : v.toLocaleString("pt-BR", {minimumFractionDigits: 2, maximumFractionDigits: 2}) + "x";
+const dia = s => s.slice(8, 10) + "/" + s.slice(5, 7);
+const diaSP = iso => new Date(iso).toLocaleDateString("en-CA", {timeZone: "America/Sao_Paulo"});
+const hojeSP = () => diaSP(new Date().toISOString());
+const soma = (s, n) => { const d = new Date(s + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+function faixa() {
+  const h = hojeSP();
+  if (PER === "hoje") return [h, h];
+  if (PER === "ontem") return [soma(h, -1), soma(h, -1)];
+  if (PER === "7d") return [soma(h, -6), h];
+  if (PER === "mes") return [h.slice(0, 8) + "01", h];
+  const fim = soma(h.slice(0, 8) + "01", -1);
+  return [fim.slice(0, 8) + "01", fim];
+}
+const ehVenda = t => /invoice\.payment_succeeded|payment_succeeded|\.paid$|approved/i.test(t || "");
+const deAnuncio = v => /^fb/i.test(((v.utm || {}).utm_source || "").trim());
+function vendasPorDia() {
+  const r = {}, vistos = new Set();
+  for (const v of HUBLA || []) {
+    if (!ehVenda(v.tipo) || !deAnuncio(v) || vistos.has(v.id)) continue;
+    vistos.add(v.id);
+    const d = diaSP(v.recebido); r[d] = r[d] || {n: 0, valor: 0};
+    r[d].n++; r[d].valor += v.valor || 0;
+  }
+  return r;
+}
+function linha(d, g, vd) {
+  const fat = vd ? vd.valor : 0, roas = g ? fat / g : NaN, lucro = fat - g;
+  return {d, g, n: vd ? vd.n : 0, fat, roas, lucro};
+}
+function render() {
+  const [a, b] = faixa(), vd = vendasPorDia(), rows = [];
+  for (let d = b; d >= a; d = soma(d, -1)) {
+    if (d < D.inicio) break;
+    rows.push(linha(d, D.gasto_dia[d] || 0, vd[d]));
+  }
+  const t = rows.reduce((s, r) => ({g: s.g + r.g, n: s.n + r.n, fat: s.fat + r.fat}), {g: 0, n: 0, fat: 0});
+  const roas = t.g ? t.fat / t.g : NaN, lucro = t.fat - t.g;
+  const semHubla = HUBLA === null ? " · vendas ainda carregando" : "";
+  document.getElementById("per-txt").textContent = (a === b ? dia(a) : `${dia(a)} a ${dia(b)}`) +
+    (a < D.inicio ? ` · os dados começam em ${dia(D.inicio)}` : "") + semHubla;
+  document.getElementById("hero").innerHTML = `
+    <div><span>VALOR GASTO</span><b>${brl(t.g)}</b><small>investimento em anúncios</small></div>
+    <div><span>VENDAS</span><b>${num(t.n)}</b><small>aprovadas, vindas dos anúncios</small></div>
+    <div><span>VALOR FATURADO</span><b>${brl(t.fat)}</b><small>valor bruto das vendas</small></div>
+    <div><span>ROAS</span><b class="${roas >= 1 ? "pos" : isFinite(roas) ? "neg" : ""}">${rx(roas)}</b><small>faturado ÷ gasto</small></div>
+    <div><span>LUCRO</span><b class="${lucro >= 0 ? "pos" : "neg"}">${brl(lucro)}</b><small>faturado − gasto</small></div>`;
+  const tr = r => `<td>${brl(r.g)}</td><td>${num(r.n)}</td><td>${brl(r.fat)}</td><td class="${r.roas >= 1 ? "pos" : isFinite(r.roas) ? "neg" : ""}">${rx(r.roas)}</td><td class="${r.lucro >= 0 ? "pos" : "neg"}">${brl(r.lucro)}</td>`;
+  document.getElementById("dias").innerHTML = rows.length ? rows.map(r => `<tr><td class="l">${dia(r.d)}</td>${tr(r)}</tr>`).join("")
+    : `<tr><td class="l" colspan="6">Sem dados neste período (os dados começam em ${dia(D.inicio)}).</td></tr>`;
+  document.getElementById("tot").innerHTML = rows.length > 1 ? `<tr><td class="l">Total</td>${tr({g: t.g, n: t.n, fat: t.fat, roas, lucro})}</tr>` : "";
+}
+document.getElementById("per").addEventListener("click", e => {
+  const p = e.target.dataset && e.target.dataset.p; if (!p) return;
+  PER = p; document.querySelectorAll("#per button").forEach(x => x.classList.toggle("on", x.dataset.p === p)); render();
+});
+async function carregaHubla() {
+  try { const r = await fetch(HUBLA_URL + "?desde=" + D.inicio, {cache: "no-store"}); if (!r.ok) throw 0; HUBLA = (await r.json()).vendas || []; }
+  catch (e) { /* mantém o que já tinha */ }
+  render();
+}
+const idade = Math.round((Date.now() - new Date(D.gerado_em)) / 60000);
+document.getElementById("meta").textContent = `Gasto atualizado há ${idade} min · vendas em tempo real (Hubla)`;
+document.getElementById("fx").textContent = D.cotacao_usd_brl.toFixed(2).replace(".", ",");
+render(); carregaHubla(); setInterval(carregaHubla, 120000);
+</script>
+</body>
+</html>
