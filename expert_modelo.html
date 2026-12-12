@@ -40,7 +40,7 @@
   <div class="mut" id="per-txt"></div>
   <div class="hero" id="hero"></div>
   <div class="wrap"><table><thead><tr><th class="l">Dia</th><th>Valor gasto</th><th>Vendas</th><th>Valor faturado</th><th>ROAS</th><th>Lucro</th></tr></thead><tbody id="dias"></tbody><tfoot id="tot"></tfoot></table></div>
-  <p class="nota">Valor gasto = investimento em anúncios do Meta (todas as campanhas da oferta, aquecimento incluso; dólar convertido a R$ <span id="fx"></span>). Vendas e valor faturado = vendas aprovadas na Hubla que vieram dos anúncios, valor bruto. ROAS = faturado ÷ gasto. Lucro = faturado − gasto, antes de taxas da Hubla, impostos e reembolsos.</p>
+  <p class="nota">Valor gasto = investimento em anúncios do Meta (todas as campanhas da oferta, aquecimento incluso; dólar convertido a R$ <span id="fx"></span>). Vendas e valor faturado = todas as vendas aprovadas na Hubla dos produtos da Aline (Protocolo e Mentoria), valor bruto, como na UTMify. ROAS = faturado ÷ gasto. Lucro = faturado − gasto, antes de taxas da Hubla, impostos e reembolsos.</p>
 </main>
 <script>
 const D = /*__DADOS__*/null;
@@ -69,7 +69,7 @@ function vendasPorDia() {
   if (HUBLA === null) return D.pixel_dia || {};
   const r = {}, vistos = new Set();
   for (const v of HUBLA || []) {
-    if (!ehVenda(v.tipo) || !deAnuncio(v) || vistos.has(v.id)) continue;
+    if (!ehVenda(v.tipo) || vistos.has(v.id)) continue;
     vistos.add(v.id);
     const d = diaSP(v.recebido); r[d] = r[d] || {n: 0, valor: 0};
     r[d].n++; r[d].valor += v.valor || 0;
@@ -93,7 +93,7 @@ function render() {
     (a < D.inicio ? ` · os dados começam em ${dia(D.inicio)}` : "") + semHubla;
   document.getElementById("hero").innerHTML = `
     <div><span>VALOR GASTO</span><b>${brl(t.g)}</b><small>investimento em anúncios</small></div>
-    <div><span>VENDAS</span><b>${num(t.n)}</b><small>aprovadas, vindas dos anúncios</small></div>
+    <div><span>VENDAS</span><b>${num(t.n)}</b><small>aprovadas na Hubla (todos os produtos da Aline)</small></div>
     <div><span>VALOR FATURADO</span><b>${brl(t.fat)}</b><small>valor bruto das vendas</small></div>
     <div><span>ROAS</span><b class="${roas >= 1 ? "pos" : isFinite(roas) ? "neg" : ""}">${rx(roas)}</b><small>faturado ÷ gasto</small></div>
     <div><span>LUCRO</span><b class="${lucro >= 0 ? "pos" : "neg"}">${brl(lucro)}</b><small>faturado − gasto</small></div>`;

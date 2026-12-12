@@ -307,6 +307,11 @@ def cotacao(cfg):
     try:
         r = http("https://economia.awesomeapi.com.br/json/last/USD-BRL", tentativas=2)
         return float(r["USDBRL"]["bid"]), "AwesomeAPI"
+    except Exception:  # noqa: BLE001 - tenta a segunda fonte
+        pass
+    try:
+        r = http("https://open.er-api.com/v6/latest/USD", tentativas=2)
+        return float(r["rates"]["BRL"]), "ExchangeRate-API"
     except Exception:  # noqa: BLE001 - qualquer falha cai no valor fixo
         return float(cfg.get("USD_BRL", "5.40")), "valor fixo"
 
